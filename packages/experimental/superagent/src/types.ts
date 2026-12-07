@@ -1,0 +1,269 @@
+/**
+ * Pure types of the Super-agent domain: the entities, state enums, and
+ * operation payload vocabulary for the "route + ticket + subscription direct"
+ * MVP. This module carries no runtime code, so consumers can import it
+ * without pulling in the engine.
+ *
+ * @module @deepseek-ai/dsh-superagent
+ */
+
+import type { Branded } from '@deepseek-ai/dsh-brand'
+
+// -- Branded identities ----------------------------------------------------
+
+/** Identifies one immutable external event. */
+export type TriggerId = Branded<'TriggerId'>
+/** Identifies one discussion thread collecting 1:N triggers. */
+export type ThreadId = Branded<'ThreadId'>
+/** Identifies one evaluation of a thread. */
+export type EvalId = Branded<'EvalId'>
+/** Identifies one verdict produced from an evaluation. */
+export type DecisionId = Branded<'DecisionId'>
+/** Identifies one ticket of work. */
+export type TicketId = Branded<'TicketId'>
+/** Identifies one dispatch round of a ticket. */
+export type AssignmentId = Branded<'AssignmentId'>
+/** Identifies one executor status report. */
+export type ReportId = Branded<'ReportId'>
+/** Identifies one deferred outbox side effect. */
+export type OutboxId = Branded<'OutboxId'>
+
+// -- Sources ---------------------------------------------------------------
+
+/** External channel that can produce a trigger. */
+export type TriggerSourceKind = 'group-message' | 'issue' | 'pr-comment' | 'ci'
+
+/** Immutable external event, archived in arrival order. */
+export interface Trigger {
+  readonly id: TriggerId
+  /** Owning discussion thread. */
+  readonly threadId: ThreadId
+  readonly source: TriggerSourceKind
+  /** Epoch milliseconds of arrival. */
+  readonly occurredAt: number
+  /** Channel-normalized payload; opaque to the engine. */
+  readonly payload: unknown
+}
+
+// -- Thread ----------------------------------------------------------------
+
+/** Discussion thread; one thread collects 1:N triggers in arrival order. */
+export interface Thread {
+  readonly id: ThreadId
+  readonly triggerIds: readonly TriggerId[]
+  /** Ticket subscribed to this thread, once one is created. */
+  readonly subscribedTicketId?: TicketId
+  readonly createdAt: number
+}
+
+// -- Eval and Decision -----------------------------------------------------
+
+/** Deterministic first-tier admission result, decided without reading the body. */
+export type GateResult = 'explicit-request' | 'filtered-out' | 'inferred-candidate'
+
+/** Model judgment of the three facts required before a project is opened. */
+export interface Assessment {
+  /** An explicit action request was present. */
+  readonly hasActionRequest: boolean
+  /** A goal state was established. */
+  readonly hasGoalState: boolean
+  /** No undecided trade-off remains. */
+  readonly hasNoUndecidedTradeoff: boolean
+  /** Optional short model rationale. */
+  readonly summary?: string
+}
+
+/** One evaluation of a thread's triggers. */
+export interface Eval {
+  readonly id: EvalId
+  readonly threadId: ThreadId
+  readonly gate: GateResult
+  /** Present only when the gate admitted the thread for model judgment. */
+  readonly assessment?: Assessment
+  readonly createdAt: number
+}
+
+/** Accept / stop / ignore / unavailable verdict. */
+export type DecisionKind = 'accept' | 'stop' | 'ignore' | 'unavailable'
+
+/** Verdict produced from one evaluation. */
+export interface Decision {
+  readonly id: DecisionId
+  readonly evalId: EvalId
+  readonly threadId: ThreadId
+  readonly kind: DecisionKind
+  readonly reason?: string
+}
+
+// -- Mandate ---------------------------------------------------------------
+
+/** One matched rule with its per-rule verdict and reason. */
+export interface MandateRule {
+  readonly rule: string
+  readonly matched: boolean
+  readonly reason: string
+}
+
+/** A checkable precondition, stored as "what to verify", not a snapshot. */
+export interface MandatePrecondition {
+  readonly ref: string
+  readonly assertion: string
+}
+
+/** Immutable authorization record fixed at ticket creation. */
+export interface Mandate {
+  readonly source: TriggerSourceKind
+  readonly matchedRules: readonly MandateRule[]
+  readonly allowedScope: string
+  readonly policyVersion: number
+  readonly preconditions: readonly MandatePrecondition[]
+}
+
+// -- Ticket ----------------------------------------------------------------
+
+/**
+ * Ticket lifecycle. `open` is active work; `dormant` is normal completion
+ * kept wakeable by later follow-ups; `closed` is a permanent human stop.
+ */
+export type TicketStatus = 'open' | 'dormant' | 'closed'
+
+/** A piece of work with an immutable mandate, bound 1:1 to a work session. */
+export interface Ticket {
+  readonly id: TicketId
+  readonly threadId: ThreadId
+  readonly mandate: Mandate
+  readonly status: TicketStatus
+  readonly assignmentIds: readonly AssignmentId[]
+  readonly createdAt: number
+}
+
+// -- Assignment ------------------------------------------------------------
+
+/** One dispatch round; a ticket has 1:N assignments. */
+export type AssignmentStatus = 'dispatched' | 'working' | 'settled'
+
+export interface Assignment {
+  readonly id: AssignmentId
+  readonly ticketId: TicketId
+  /** One-based dispatch ordinal within the ticket. */
+  readonly sequence: number
+  readonly status: AssignmentStatus
+  readonly createdAt: number
+}
+
+// -- Report ----------------------------------------------------------------
+
+/** Executor session status report. */
+export type ReportKind = 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
+
+export interface Report {
+  readonly id: ReportId
+  readonly ticketId: TicketId
+  readonly assignmentId: AssignmentId
+  readonly kind: ReportKind
+  readonly detail?: string
+  readonly reportedAt: number
+}
+
+// -- Outbox ----------------------------------------------------------------
+
+/** Side effect kinds the engine defers until after a transaction commits. */
+export type OutboxEffectKind = 'reply-channel' | 'wake-executor' | 'prepare-workdir'
+
+/** Deferred side effect recorded atomically with the state change. */
+export interface OutboxEffect {
+  readonly kind: OutboxEffectKind
+  readonly payload: unknown
+}
+
+/** Dispatch lifecycle of one outbox entry. */
+export type OutboxStatus = 'pending' | 'dispatched' | 'dead'
+
+export interface OutboxEntry {
+  readonly id: OutboxId
+  readonly effect: OutboxEffect
+  /** Idempotency key for retries; equals the entry id. */
+  readonly idempotencyKey: string
+  readonly status: OutboxStatus
+  readonly attempts: number
+  readonly lastError?: string
+}
+
+// -- Operations ------------------------------------------------------------
+
+export interface RecordTriggerInput {
+  readonly source: TriggerSourceKind
+  readonly payload: unknown
+  /** Attach to an existing thread; omit to open a fresh one-thread. */
+  readonly threadId?: ThreadId
+}
+
+export interface RecordTriggerResult {
+  readonly trigger: Trigger
+  readonly thread: Thread
+}
+
+export interface RecordEvalInput {
+  readonly threadId: ThreadId
+  readonly gate: GateResult
+  readonly assessment?: Assessment
+  readonly decision: DecisionKind
+  readonly reason?: string
+}
+
+export interface RecordEvalResult {
+  readonly eval: Eval
+  readonly decision: Decision
+}
+
+export interface CreateTicketInput {
+  readonly threadId: ThreadId
+  readonly mandate: Mandate
+}
+
+export interface CreateTicketResult {
+  readonly ticket: Ticket
+}
+
+export interface DispatchAssignmentResult {
+  readonly assignment: Assignment
+}
+
+export interface RecordReportInput {
+  readonly ticketId: TicketId
+  readonly assignmentId: AssignmentId
+  readonly kind: ReportKind
+  readonly detail?: string
+}
+
+export interface RecordReportResult {
+  readonly report: Report
+  readonly assignment: Assignment
+}
+
+// -- Snapshot and errors ---------------------------------------------------
+
+/** Immutable read-only view of all engine state, for inspection and tests. */
+export interface SuperagentSnapshot {
+  readonly triggers: readonly Trigger[]
+  readonly threads: readonly Thread[]
+  readonly evals: readonly Eval[]
+  readonly decisions: readonly Decision[]
+  readonly tickets: readonly Ticket[]
+  readonly assignments: readonly Assignment[]
+  readonly reports: readonly Report[]
+  readonly pendingOutbox: readonly OutboxEntry[]
+  readonly policyVersion: number
+  /** Monotonic commit counter; every accepted mutation increments it. */
+  readonly version: number
+}
+
+/** Stable machine codes for rejected reads and mutations. */
+export type SuperagentErrorCode =
+  | 'SUPERAGENT_THREAD_NOT_FOUND'
+  | 'SUPERAGENT_TICKET_NOT_FOUND'
+  | 'SUPERAGENT_ASSIGNMENT_NOT_FOUND'
+  | 'SUPERAGENT_DUPLICATE_ID'
+  | 'SUPERAGENT_INVALID_TRANSITION'
+  | 'SUPERAGENT_TICKET_CLOSED'
+  | 'SUPERAGENT_TICKET_NOT_DORMANT'
