@@ -55,15 +55,7 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 
 ## Model Experience
 
-### Request context and condition
-
-#### What the model sees
-
-None, as this package contributes no model-visible request context; its domain state is consumed by future Router and Worker plugins.
-
-#### Token effect
-
-Zero-direct token effect.
+None, as the domain model and single-writer engine contribute no model context or tools.
 
 #### KV Cache effect
 

@@ -55,19 +55,11 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 ## Model Experience
 
-### Request context and condition
-
-#### What the model sees
-
-None, as this package contributes no model-visible request context; its domain state is consumed by future Router and Worker plugins.
-
-#### Token effect
-
-Zero-direct token effect.
+本包作为领域模型与唯一写入者引擎，不贡献任何模型上下文或工具。
 
 #### KV Cache effect
 
-Independent: this package owns no model request, so no KV-cache reuse depends on it.
+独立：本包不发起任何模型请求，因此不依赖任何 KV 缓存复用。
 
 ## Known Limitations and Deferred Work
 

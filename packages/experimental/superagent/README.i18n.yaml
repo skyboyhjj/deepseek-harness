@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/superagent/README.md
+/:
+  en: 3d6a8c76803274f2
+  zh: ef24aa91b0dc5a42
+/dsh-superagent:
+  en: cf0ea366bf0d1453
+  zh: 511c85da641ed842
+/dsh-superagent/summary:
+  en: 73f4e40914cb7660
+  zh: 45c6fd331088a891
+/dsh-superagent/use-this-package:
+  en: bbff250eba0f1b89
+  zh: b86e34a4155e44fa
+/dsh-superagent/use-this-package/domain-objects:
+  en: de6aaa0e3637e763
+  zh: dae4dc037fe00c3c
+/dsh-superagent/use-this-package/single-writer-and-outbox:
+  en: f7f9a937a7a962b2
+  zh: 31272ebf0cd3eb8e
+/dsh-superagent/use-this-package/role-based-access:
+  en: 83c3bb0c085ea6e5
+  zh: ef3e3d011d4b5514
+/dsh-superagent/understand-the-implementation:
+  en: 674dce4389136d95
+  zh: 9146ed706455d950
+/dsh-superagent/model-experience:
+  en: 616d61f3ff3066a1
+  zh: adc1a1a15348f8d8
+/dsh-superagent/model-experience/kv-cache-effect:
+  en: ac72d24a32c6a97e
+  zh: 9e44392277e96723
+/dsh-superagent/known-limitations-and-deferred-work:
+  en: 44515460437db467
+  zh: da712d5931a460f1

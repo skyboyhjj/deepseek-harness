@@ -1,8 +1,8 @@
 # Super-agent Prototype 机能迁移映射
 
-> 调研日期：2026-12-07
-> 对象：`deepseek-ai/dsh-superagent-prototype`（研究原型） vs `deepseek-ai/deepseek-harness`（官方 master `da0d984`）
-> 用途：为 superagent 二开（`@deepseek-ai/dsh-superagent`）确定「复用官方能力 vs 自行实现」的边界，供 M1 路由与立项引用。
+调研日期：2026-12-07；对象：`deepseek-ai/dsh-superagent-prototype`（研究原型） vs `deepseek-ai/deepseek-harness`（官方 master `da0d984`）
+
+用途：为 superagent 二开（`@deepseek-ai/dsh-superagent`）确定「复用官方能力 vs 自行实现」的边界，供 M1 路由与立项引用。
 
 ## 结论摘要
 
