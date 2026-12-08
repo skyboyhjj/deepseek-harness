@@ -108,14 +108,14 @@ describe('WorkerPool concurrency', () => {
       worker,
     })
 
-    const p1 = pool.schedule({ ticketId: ticket.id, assignmentId: a1.id, reserved: false })
-    const p2 = pool.schedule({ ticketId: ticket.id, assignmentId: a2.id, reserved: false })
+    const p1 = pool.schedule({ ticketId: ticket.id, assignmentId: a1.id, reserved: false, text: '' })
+    const p2 = pool.schedule({ ticketId: ticket.id, assignmentId: a2.id, reserved: false, text: '' })
     expect(pool.active).toBe(2)
 
-    await expect(pool.schedule({ ticketId: ticket.id, assignmentId: a3.id, reserved: false }))
+    await expect(pool.schedule({ ticketId: ticket.id, assignmentId: a3.id, reserved: false, text: '' }))
       .rejects.toThrow(RetryableError)
 
-    const pw = pool.schedule({ ticketId: ticket.id, assignmentId: a3.id, reserved: true })
+    const pw = pool.schedule({ ticketId: ticket.id, assignmentId: a3.id, reserved: true, text: '' })
     expect(pool.active).toBe(3)
 
     resolvers[0]!({ kind: 'ready', conclusion: 'done 1' })
@@ -141,8 +141,8 @@ describe('WorkerPool concurrency', () => {
       worker,
     })
 
-    const pw1 = pool.schedule({ ticketId: ticket.id, assignmentId: a1.id, reserved: true })
-    await expect(pool.schedule({ ticketId: ticket.id, assignmentId: a1.id, reserved: true }))
+    const pw1 = pool.schedule({ ticketId: ticket.id, assignmentId: a1.id, reserved: true, text: '' })
+    await expect(pool.schedule({ ticketId: ticket.id, assignmentId: a1.id, reserved: true, text: '' }))
       .rejects.toThrow(RetryableError)
 
     resolvers[0]!({ kind: 'ready', conclusion: 'done' })

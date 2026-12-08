@@ -191,6 +191,8 @@ export interface WakeExecutorPayload {
   readonly assignmentId: AssignmentId
   /** True for a human follow-up wake, which uses a reserved slot. */
   readonly reserved: boolean
+  /** The message text that triggered this wake; the executor's answer context. */
+  readonly text: string
 }
 
 /** Payload of a `reply-channel` effect. */
@@ -295,6 +297,8 @@ export interface RecordReportResult {
 export interface DeliverDirectInput {
   readonly ticketId: TicketId
   readonly triggerId: TriggerId
+  /** The follow-up text, carried into the reserved wake's answer context. */
+  readonly text?: string
 }
 
 export interface DeliverDirectResult {

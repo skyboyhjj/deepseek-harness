@@ -18,6 +18,8 @@ export interface WorkerInput {
   readonly assignmentId: AssignmentId
   /** The ticket's isolated working directory. */
   readonly workdir: string
+  /** The message text that triggered this round; the executor's answer context. */
+  readonly text: string
 }
 
 /** The terminal result of one simulated round. */
@@ -115,6 +117,7 @@ export class WorkerPool {
       ticketId: payload.ticketId,
       assignmentId: payload.assignmentId,
       workdir,
+      text: payload.text,
     })
     this.engine.recordReport({
       ticketId: payload.ticketId,

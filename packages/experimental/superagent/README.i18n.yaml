@@ -24,17 +24,23 @@
   en: 83c3bb0c085ea6e5
   zh: ef3e3d011d4b5514
 /dsh-superagent/use-this-package/routing:
-  en: 02956f93beedd433
-  zh: a7acd2b44c5a8987
+  en: b8829a2b272e3d27
+  zh: 1f7ea7ba13401a7b
+/dsh-superagent/use-this-package/channel-connectors:
+  en: 06134b4c3435d7b9
+  zh: 7a268da9b3540031
 /dsh-superagent/use-this-package/persistence-and-panel:
   en: eba7dc29781cfbd3
   zh: 424227a73440e93c
 /dsh-superagent/use-this-package/acceptance-and-measurement:
   en: 0ac2ed05fbb061ec
   zh: 5c78b84139615792
+/dsh-superagent/use-this-package/deterministic-courseware-executor:
+  en: 92ab8b2627185a46
+  zh: 616a46914943500c
 /dsh-superagent/understand-the-implementation:
-  en: 4240b5774d4b1dd1
-  zh: da38c7eb688c594d
+  en: 305c9718c3bfbba5
+  zh: 84abe5e24f69203b
 /dsh-superagent/model-experience:
   en: 616d61f3ff3066a1
   zh: adc1a1a15348f8d8

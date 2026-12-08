@@ -45,7 +45,15 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 
 ### Routing
 
-`SuperagentRouter` archives a normalized `SourceMessage` by thread, admits and judges it, records the `Decision`, and opens a ticket on `accept`. The Feishu/Lark source is wired through `fromLarkMessage`; other channels normalize to `SourceMessage` and reuse the same adapter.
+`SuperagentRouter` archives a normalized `SourceMessage` by thread, admits and judges it, records the `Decision`, and opens a ticket on `accept`. The Feishu/Lark source is wired through `fromLarkMessage`; GitHub issues and comments normalize through `fromGithubIssue` and `fromGithubComment` (thread key `repo#number`); any other channel normalizes to `SourceMessage` and reuses the same adapter, with the trigger's `source` kind taken from the message.
+
+### Channel connectors
+
+`SourceConnector` and `ChannelConnector` are the edge ports that feed normalized messages into the router and deliver replies back to their channel. `CliRunner` abstracts one external CLI invocation (`lark-cli` or `gh`), and `NodeCliRunner` is the real `child_process.execFile` implementation; connectors take an injected `CliRunner` so unit tests drive deterministic CLI output without a network or credentials.
+
+`LarkConnector` implements both ports against `lark-cli`: `poll()` reads a chat's messages through `im +chat-messages-list` (deduped by the last seen message id) and normalizes them via `fromLarkCliMessage`, while `send()` posts a reply summary through `im +messages-send` to the reply's destination chat.
+
+`GithubConnector` implements both ports against `gh`: `poll()` lists a repo's issues and comments through `gh api` (deduped by issue number / comment id) and normalizes them via `fromGithubIssue` / `fromGithubComment`, while `send()` posts a reply summary as a comment through `gh issue comment` to the `repo#number` destination.
 
 ### Persistence and panel
 
@@ -57,6 +65,10 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 
 `syntheticMessages` generates a deterministic workload (noise, work requests, continuation follow-ups, and out-of-scope follow-ups), `runAcceptance` drives it end-to-end through a harness, and `compareDirectRouting` runs the same workload with subscription-direct routing on versus off, reporting the route-judgment and cached-token deltas. `renderAcceptanceReport` renders that comparison as an HTML report. `SuperagentHarness.restore` rebuilds a harness from a snapshot for breakpoint/restart acceptance.
 
+### Deterministic courseware executor
+
+`CoursewareWorker` answers a request from the `first-principles-skills` courseware without a model call. It parses a「第 N 课」request via `parseLessonNumber` and returns that lesson, otherwise it returns the「第一性原理」overview; each answer is a three-layer「概念 → 机制 → 应用」conclusion that cites real lesson titles (`COURSEWARE_LESSONS`). `renderLesson` and `renderOverview` produce the conclusions, and the executor resolves each round as a `ready` report, so the reply channel summarizes the answer.
+
 ## Understand the implementation
 
 | File | Owns |
@@ -64,7 +76,11 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 | `src/types.ts` | pure types, entities, state enums, operation payloads |
 | `src/engine.ts` | the single-writer transactional state machine and snapshot restore |
 | `src/source.ts` | source adapters: normalize a channel message and archive it by thread |
+| `src/connector.ts` | channel connector ports and the CLI runner seam |
+| `src/lark.ts` | Lark/Feishu connector over `lark-cli` (poll + send) |
+| `src/github.ts` | GitHub connector over `gh` (poll issues/comments + comment replies) |
 | `src/router.ts` | deterministic Gate / Assessment / Decision and the routing main session |
+| `src/courseware.ts` | deterministic courseware executor and three-layer answers |
 | `src/outbox.ts` | retry classification and jittered backoff |
 | `src/errors.ts` | structured domain and dispatch failures |
 | `src/roles.ts` | role-based `Pick` views |

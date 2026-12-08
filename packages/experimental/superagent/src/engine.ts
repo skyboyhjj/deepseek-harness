@@ -215,16 +215,18 @@ export class SuperagentEngine {
   /**
    * Dispatch one assignment round for an open ticket and queue an executor wake.
    * @param ticketId - ticket to dispatch.
+   * @param text - the message text that triggered the dispatch; empty when
+   *   dispatched programmatically without a message.
    * @returns The created assignment.
    */
-  dispatchAssignment(ticketId: TicketId): DispatchAssignmentResult {
+  dispatchAssignment(ticketId: TicketId, text = ''): DispatchAssignmentResult {
     return this.transact((store) => {
       const ticket = this.requireTicket(store, ticketId)
       this.requireOpen(ticket)
       const { assignment } = this.appendAssignment(store, ticket)
       return {
         result: { assignment },
-        effects: [{ kind: 'wake-executor', payload: { ticketId, assignmentId: assignment.id, reserved: false } }],
+        effects: [{ kind: 'wake-executor', payload: { ticketId, assignmentId: assignment.id, reserved: false, text } }],
       }
     }).result
   }
@@ -255,7 +257,7 @@ export class SuperagentEngine {
       const { assignment, ticket: delivered } = this.appendAssignment(store, woken)
       return {
         result: { delivery, ticket: delivered },
-        effects: [{ kind: 'wake-executor', payload: { ticketId: input.ticketId, assignmentId: assignment.id, reserved: true } }],
+        effects: [{ kind: 'wake-executor', payload: { ticketId: input.ticketId, assignmentId: assignment.id, reserved: true, text: input.text ?? '' } }],
       }
     }).result
   }

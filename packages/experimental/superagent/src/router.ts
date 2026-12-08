@@ -62,9 +62,9 @@ export interface Verdict {
 }
 
 /** Request cues that make a message an action request. */
-const ACTION_REQUEST = /请|帮我|帮忙|麻烦|需要|要求|希望|给我|处理|搞定|写|改|修|建|加|删|部署|实现|优化|排查|分析|整理|生成|翻译|总结/
+const ACTION_REQUEST = /请|帮我|帮忙|麻烦|需要|要求|希望|给我|处理|搞定|写|改|修|建|加|删|部署|实现|优化|排查|分析|整理|生成|翻译|总结|是什么|怎么|为什么|如何|解释|讲解|介绍|说明/
 /** Goal cues that establish a target state. */
-const GOAL_STATE = /完成|做到|达到|修复|通过|上线|解决|输出|整理成|跑通|交付|可用/
+const GOAL_STATE = /完成|做到|达到|修复|通过|上线|解决|输出|整理成|跑通|交付|可用|一回事|是什么|为什么|了解|理解|说明/
 /** Choice cues that leave a trade-off undecided. */
 const UNDECIDED_TRADEOFF = /还是|或者|要么|二选一|选哪个|该不该|要不要|能否|是不是|怎么样|纠结|拿不准/
 /** Continuation cues that keep a follow-up inside the original mandate. */
@@ -245,7 +245,7 @@ export class SuperagentRouter {
     const ticket = this.session.ticket(ticketId)
     const verdict = handbackCheck(ticket, message)
     if (verdict === 'valid') {
-      const { delivery, ticket: delivered } = this.session.deliverDirect({ ticketId, triggerId: trigger.id })
+      const { delivery, ticket: delivered } = this.session.deliverDirect({ ticketId, triggerId: trigger.id, text: message.text })
       return { kind: 'direct', trigger, thread, delivery, ticket: delivered }
     }
     return this.handback(trigger, thread, verdict)

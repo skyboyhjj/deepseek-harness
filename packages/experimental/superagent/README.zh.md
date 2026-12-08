@@ -45,7 +45,15 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 ### 路由
 
-`SuperagentRouter` 按 Thread 归档归一化的 `SourceMessage`，做准入与判定、记录 `Decision`，并在 `accept` 时立项。飞书/Lark 渠道经 `fromLarkMessage` 接入；其他渠道归一化为 `SourceMessage` 后复用同一适配器。
+`SuperagentRouter` 按 Thread 归档归一化的 `SourceMessage`，做准入与判定、记录 `Decision`，并在 `accept` 时立项。飞书/Lark 渠道经 `fromLarkMessage` 接入；GitHub Issue 与评论经 `fromGithubIssue`、`fromGithubComment` 归一化（Thread 键为 `repo#number`）；其他渠道归一化为 `SourceMessage` 后复用同一适配器，触发来源的 `source` 种类取自消息。
+
+### 渠道连接器
+
+`SourceConnector` 与 `ChannelConnector` 是边缘端口：前者把归一化消息喂给路由，后者把回执送回对应渠道。`CliRunner` 抽象一次外部 CLI 调用（`lark-cli` 或 `gh`），`NodeCliRunner` 是基于 `child_process.execFile` 的真实实现；连接器注入 `CliRunner`，单元测试即可驱动确定性的 CLI 输出而不依赖网络或凭证。
+
+`LarkConnector` 基于 `lark-cli` 同时实现两个端口：`poll()` 经 `im +chat-messages-list` 读取群消息（按最后已见消息 id 去重）并用 `fromLarkCliMessage` 归一化，`send()` 经 `im +messages-send` 把回执摘要发到回执对应的目标会话。
+
+`GithubConnector` 基于 `gh` 同时实现两个端口：`poll()` 经 `gh api` 列出仓库的 Issue 与评论（按 Issue 编号 / 评论 id 去重）并用 `fromGithubIssue` / `fromGithubComment` 归一化，`send()` 经 `gh issue comment` 把回执摘要作为评论发到 `repo#number` 目标。
 
 ### 持久化与面板
 
@@ -57,6 +65,10 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 `syntheticMessages` 生成确定性工作负载（噪声、工作请求、续作追问、越界追问），`runAcceptance` 端到端跑过 harness，`compareDirectRouting` 用同一负载分别开关订阅直通运行，给出路由判断量与缓存 token 的增量；`renderAcceptanceReport` 把该对比渲染为 HTML 报告。`SuperagentHarness.restore` 从快照重建 harness，用于断点/重启验收。
 
+### 确定性课件解答器
+
+`CoursewareWorker` 不调用模型，直接从 `first-principles-skills` 课件作答：经 `parseLessonNumber` 解析「第 N 课」请求并返回该课，否则返回「第一性原理」总览；每个答案都是「概念 → 机制 → 应用」三层结论，并引用真实课节标题（`COURSEWARE_LESSONS`）。`renderLesson` 与 `renderOverview` 生成结论，解答器把每轮执行落为 `ready` 报告，回执渠道据此摘要作答。
+
 ## 实现说明
 
 | 文件 | 职责 |
@@ -64,7 +76,11 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 | `src/types.ts` | 纯类型、实体、状态枚举、操作载荷 |
 | `src/engine.ts` | 唯一写入者事务化状态机与快照恢复 |
 | `src/source.ts` | 来源适配器：归一化渠道消息并按 Thread 归档 |
+| `src/connector.ts` | 渠道连接器端口与 CLI 执行接缝 |
+| `src/lark.ts` | 基于 `lark-cli` 的飞书/Lark 连接器（轮询 + 回信） |
+| `src/github.ts` | 基于 `gh` 的 GitHub 连接器（轮询 Issue/评论 + 评论回信） |
 | `src/router.ts` | 确定性 Gate / Assessment / Decision 与路由主会话 |
+| `src/courseware.ts` | 确定性课件解答器与三层解答 |
 | `src/outbox.ts` | 重试分类与全抖动退避 |
 | `src/errors.ts` | 结构化领域与派发失败 |
 | `src/roles.ts` | 角色化 `Pick` 视图 |

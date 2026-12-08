@@ -82,7 +82,7 @@ export class SuperagentHarness {
   handleMessage(message: SourceMessage): RouteOutcome {
     const outcome = this.router.route(message)
     if (outcome.kind === 'routed' && outcome.ticket !== undefined) {
-      this.session.dispatchAssignment(outcome.ticket.id)
+      this.session.dispatchAssignment(outcome.ticket.id, message.text)
     }
     return outcome
   }

@@ -7,7 +7,7 @@
  */
 
 import type { EngineForSources } from './roles.ts'
-import type { RecordTriggerResult, ThreadId } from './types.ts'
+import type { RecordTriggerResult, ThreadId, TriggerSourceKind } from './types.ts'
 
 /** The channel facts one source adapter hands the router. */
 export interface SourceMessage {
@@ -29,6 +29,8 @@ export interface SourceMessage {
   readonly addressed: boolean
   /** Platform arrival time, epoch milliseconds. */
   readonly occurredAt: number
+  /** The external channel kind; defaults to `group-message`. */
+  readonly source?: TriggerSourceKind
 }
 
 /**
@@ -75,6 +77,79 @@ export function fromLarkMessage(message: LarkMessage): SourceMessage {
   }
 }
 
+/** The minimal GitHub issue facts `fromGithubIssue` reads. */
+export interface GithubIssue {
+  /** Issue number, unique within the repo. */
+  readonly number: number
+  readonly title: string
+  readonly body: string | null
+  readonly user: { readonly login: string }
+  /** ISO-8601 creation timestamp. */
+  readonly createdAt: string
+}
+
+/** The minimal GitHub comment facts `fromGithubComment` reads. */
+export interface GithubComment {
+  /** Comment id, unique within the repo. */
+  readonly id: number
+  readonly body: string
+  readonly user: { readonly login: string }
+  /** ISO-8601 creation timestamp. */
+  readonly createdAt: string
+}
+
+/**
+ * Normalize a GitHub issue into the router's {@link SourceMessage}. An issue is
+ * always addressed to the repo, and its thread key is `repo#number`, so the
+ * issue and its comments archive into one engine thread.
+ * @param repo - the `owner/name` repository the issue belongs to.
+ * @param issue - the raw GitHub issue facts.
+ * @returns the normalized message with `source: 'issue'`.
+ */
+export function fromGithubIssue(repo: string, issue: GithubIssue): SourceMessage {
+  return {
+    messageId: `issue-${issue.number}`,
+    senderId: issue.user.login,
+    self: false,
+    chatId: repo,
+    direct: false,
+    threadId: String(issue.number),
+    text: [issue.title, issue.body].filter((part): part is string => part !== null).join('\n'),
+    addressed: true,
+    occurredAt: Date.parse(issue.createdAt),
+    source: 'issue',
+  }
+}
+
+/**
+ * Normalize a GitHub comment into the router's {@link SourceMessage}. The
+ * comment's thread key is `repo#issueNumber`, matching the issue it belongs to.
+ * @param repo - the `owner/name` repository the comment belongs to.
+ * @param issueNumber - the issue or pull-request number the comment sits on.
+ * @param comment - the raw GitHub comment facts.
+ * @param source - `pr-comment` for a pull-request comment, else `issue`.
+ * @returns the normalized message.
+ */
+export function fromGithubComment(
+  repo: string,
+  issueNumber: number,
+  comment: GithubComment,
+  source: 'issue' | 'pr-comment' = 'issue',
+): SourceMessage {
+  return {
+    messageId: `comment-${comment.id}`,
+    senderId: comment.user.login,
+    self: false,
+    chatId: repo,
+    direct: false,
+    threadId: String(issueNumber),
+    text: comment.body,
+    addressed: true,
+    occurredAt: Date.parse(comment.createdAt),
+    source,
+  }
+}
+
 /**
  * Archive channel messages into engine threads keyed by {@link threadKeyOf}.
  * The adapter owns the channel-key-to-thread-id mapping; the engine stays the
@@ -96,7 +171,7 @@ export class SourceAdapter {
     const key = threadKeyOf(message)
     const threadId = this.threads.get(key)
     const result = this.engine.recordTrigger({
-      source: 'group-message',
+      source: message.source ?? 'group-message',
       payload: message,
       ...(threadId === undefined ? {} : { threadId }),
     })
