@@ -47,17 +47,29 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 
 `SuperagentRouter` archives a normalized `SourceMessage` by thread, admits and judges it, records the `Decision`, and opens a ticket on `accept`. The Feishu/Lark source is wired through `fromLarkMessage`; other channels normalize to `SourceMessage` and reuse the same adapter.
 
+### Persistence and panel
+
+`serializeSnapshot` / `deserializeSnapshot` carry an engine snapshot to and from a JSON string, and `SuperagentEngine.restore` rebuilds the engine from one — keeping dispatched and dead outbox entries so already-sent side effects are never replayed, while pending entries resume where they left off. `JsonSnapshotStore` binds a snapshot to one file for crash recovery.
+
+`computeStats` derives attention items (dead outbox, blocked/failed tickets), ticket counts, in-flight concurrency, token costs, and p50/p95 completion times; `renderPanel` renders those figures as a self-contained HTML report.
+
 ## Understand the implementation
 
 | File | Owns |
 |---|---|
 | `src/types.ts` | pure types, entities, state enums, operation payloads |
-| `src/engine.ts` | the single-writer transactional state machine |
+| `src/engine.ts` | the single-writer transactional state machine and snapshot restore |
 | `src/source.ts` | source adapters: normalize a channel message and archive it by thread |
 | `src/router.ts` | deterministic Gate / Assessment / Decision and the routing main session |
 | `src/outbox.ts` | retry classification and jittered backoff |
 | `src/errors.ts` | structured domain and dispatch failures |
 | `src/roles.ts` | role-based `Pick` views |
+| `src/workdir.ts` | isolated per-ticket working directories |
+| `src/worker.ts` | the executor seam and the bounded worker pool |
+| `src/channel.ts` | the single-address reply channel |
+| `src/harness.ts` | the composition root wiring routing, execution, and replies |
+| `src/persistence.ts` | JSON snapshot serialization, validation, and file store |
+| `src/panel.ts` | management panel statistics and HTML rendering |
 
 ## Model Experience
 
@@ -69,7 +81,8 @@ Independent: this package owns no model request, so no KV-cache reuse depends on
 
 ## Known Limitations and Deferred Work
 
-- **No persistence backend** — the engine stores state in memory. Crash recovery and durable replay (M4) still need a storage backend and a session event projection.
+- **Persistence is a single-file JSON snapshot** — the engine replays the full snapshot on restore; a multi-process database with leases, heartbeat renewal, and a dead-letter replayer is still deferred.
 - **Deterministic assessment is a rule stub** — the message-text judgment is keyword-based; the real model judge lands in M3.
 - **Outbox is hand-drained** — lease, heartbeat renewal, and a dead-letter replayer are not implemented; a caller must re-invoke `drainOutbox` after a retryable backoff.
 - **Ticket completion is explicit** — a `ready` report settles the assignment round but does not close the ticket; callers must call `completeTicket` or `closeTicket` for the work-level lifecycle.
+- **Panel figures are deterministic stubs** — token costs and completion percentiles are computed from local state only; real model/token accounting is not wired.

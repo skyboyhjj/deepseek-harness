@@ -314,10 +314,15 @@ export interface SuperagentSnapshot {
   readonly assignments: readonly Assignment[]
   readonly reports: readonly Report[]
   readonly directDeliveries: readonly DirectDelivery[]
+  /** Pending outbox entries only, derived from {@link outbox}. */
   readonly pendingOutbox: readonly OutboxEntry[]
+  /** The full outbox, including dispatched and dead entries, for durable replay. */
+  readonly outbox: readonly OutboxEntry[]
   readonly policyVersion: number
   /** Monotonic commit counter; every accepted mutation increments it. */
   readonly version: number
+  /** Monotonic id seed; restoring it keeps subsequently generated ids unique. */
+  readonly seq: number
 }
 
 /** Stable machine codes for rejected reads and mutations. */
@@ -332,3 +337,4 @@ export type SuperagentErrorCode =
   | 'SUPERAGENT_TRIGGER_NOT_FOUND'
   | 'SUPERAGENT_NOT_SUBSCRIBED'
   | 'SUPERAGENT_REPORT_NOT_FOUND'
+  | 'SUPERAGENT_INVALID_SNAPSHOT'

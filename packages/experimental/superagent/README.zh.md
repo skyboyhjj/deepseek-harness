@@ -47,17 +47,29 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 `SuperagentRouter` 按 Thread 归档归一化的 `SourceMessage`，做准入与判定、记录 `Decision`，并在 `accept` 时立项。飞书/Lark 渠道经 `fromLarkMessage` 接入；其他渠道归一化为 `SourceMessage` 后复用同一适配器。
 
+### 持久化与面板
+
+`serializeSnapshot` / `deserializeSnapshot` 在 JSON 字符串与快照之间转换，`SuperagentEngine.restore` 据此重建引擎——保留已派发与死信 outbox 条目，因此已发送的副作用不会重放，待处理条目则从断点续跑；`JsonSnapshotStore` 把快照绑定到一个文件用于崩溃恢复。
+
+`computeStats` 派生待办事项（死信 outbox、受阻/失败工单）、工单统计、进行中并发、token 成本与 p50/p95 完成耗时；`renderPanel` 把这些指标渲染为自包含的 HTML 报告。
+
 ## 实现说明
 
 | 文件 | 职责 |
 |---|---|
 | `src/types.ts` | 纯类型、实体、状态枚举、操作载荷 |
-| `src/engine.ts` | 唯一写入者事务化状态机 |
+| `src/engine.ts` | 唯一写入者事务化状态机与快照恢复 |
 | `src/source.ts` | 来源适配器：归一化渠道消息并按 Thread 归档 |
 | `src/router.ts` | 确定性 Gate / Assessment / Decision 与路由主会话 |
 | `src/outbox.ts` | 重试分类与全抖动退避 |
 | `src/errors.ts` | 结构化领域与派发失败 |
 | `src/roles.ts` | 角色化 `Pick` 视图 |
+| `src/workdir.ts` | 按工单隔离的工作目录 |
+| `src/worker.ts` | 执行器接缝与有界执行器池 |
+| `src/channel.ts` | 唯一回信地址的回信通道 |
+| `src/harness.ts` | 编排路由、执行与回信的组装根 |
+| `src/persistence.ts` | JSON 快照序列化、校验与文件存储 |
+| `src/panel.ts` | 管理面板统计与 HTML 渲染 |
 
 ## Model Experience
 
@@ -69,7 +81,8 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 ## Known Limitations and Deferred Work
 
-- **无持久化后端** — 引擎当前用内存保存状态。崩溃恢复与持久化回放（M4）仍需存储后端与会话事件投影。
+- **持久化是单文件 JSON 快照** — 引擎在恢复时整份回放快照；多进程数据库、租约、心跳续租与死信重放器仍待后续。
 - **确定性判定是规则桩** — 消息文本判定基于关键词；真正的模型判定在 M3 落地。
 - **outbox 手动驱动** — 未实现租约、心跳续租与死信重放器；调用方需在可重试退避后再次调用 `drainOutbox`。
 - **工单完结需显式触发** — `ready` 回执只结算单轮派工，不会关闭工单；工作级生命周期需调用 `completeTicket` 或 `closeTicket`。
+- **面板指标是确定性桩** — token 成本与完成耗时仅由本地状态计算，尚未接入真实模型/token 计量。

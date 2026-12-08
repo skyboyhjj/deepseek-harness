@@ -114,6 +114,21 @@ export class SuperagentEngine {
   }
 
   /**
+   * Rebuild an engine from a previously captured snapshot, restoring the id
+   * seed, the full outbox, and every entity collection. Dispatched and dead
+   * outbox entries keep their status, so already-sent side effects (including
+   * replies) are not replayed; pending entries resume where they left off.
+   * @param snapshot - the snapshot to restore from.
+   * @param options - clock override for subsequently created timestamps.
+   * @returns A fresh engine whose state equals the snapshot.
+   */
+  static restore(snapshot: SuperagentSnapshot, options: SuperagentEngineOptions = {}): SuperagentEngine {
+    const engine = new SuperagentEngine(options)
+    engine.hydrate(snapshot)
+    return engine
+  }
+
+  /**
    * Accept one external event into a thread, opening a fresh one-thread when
    * no thread reference is supplied.
    * @param input - source, payload, and optional target thread.
@@ -390,8 +405,10 @@ export class SuperagentEngine {
       reports: [...this.store.reports.values()],
       directDeliveries: [...this.store.directDeliveries.values()],
       pendingOutbox: this.store.outbox.filter(entry => entry.status === 'pending'),
+      outbox: [...this.store.outbox],
       policyVersion: this.store.policyVersion,
       version: this.store.version,
+      seq: this.store.seq,
     }
   }
 
@@ -476,6 +493,22 @@ export class SuperagentEngine {
 
   private replaceOutbox(target: OutboxEntry, next: OutboxEntry): void {
     this.store.outbox[this.store.outbox.indexOf(target)] = next
+  }
+
+  /** Fill the empty store with a snapshot's contents (the restore path). */
+  private hydrate(snapshot: SuperagentSnapshot): void {
+    this.store.triggers = new Map(snapshot.triggers.map(trigger => [trigger.id, trigger]))
+    this.store.threads = new Map(snapshot.threads.map(thread => [thread.id, thread]))
+    this.store.evals = new Map(snapshot.evals.map(evaluation => [evaluation.id, evaluation]))
+    this.store.decisions = new Map(snapshot.decisions.map(decision => [decision.id, decision]))
+    this.store.tickets = new Map(snapshot.tickets.map(ticket => [ticket.id, ticket]))
+    this.store.assignments = new Map(snapshot.assignments.map(assignment => [assignment.id, assignment]))
+    this.store.reports = new Map(snapshot.reports.map(report => [report.id, report]))
+    this.store.directDeliveries = new Map(snapshot.directDeliveries.map(delivery => [delivery.id, delivery]))
+    this.store.outbox = [...snapshot.outbox]
+    this.store.policyVersion = snapshot.policyVersion
+    this.store.version = snapshot.version
+    this.store.seq = snapshot.seq
   }
 
   private nextId(prefix: string): string {
