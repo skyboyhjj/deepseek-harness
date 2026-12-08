@@ -1,0 +1,208 @@
+/**
+ * Deterministic routing: the Gate admits a message, the Assessment judges the
+ * three pre-project facts, and the Decision opens a ticket, stops for a human,
+ * or ignores the message. M1 uses rule stubs; M3 replaces the Assessment with a
+ * real model call.
+ * @module @deepseek-ai/dsh-superagent
+ */
+
+import type { SuperagentEngine } from './engine.ts'
+import type { EngineForMainSession } from './roles.ts'
+import { SourceAdapter, type SourceMessage } from './source.ts'
+import type {
+  Assessment,
+  Decision,
+  DecisionKind,
+  Eval,
+  GateResult,
+  Mandate,
+  MandateRule,
+  Thread,
+  Ticket,
+  Trigger,
+  TriggerSourceKind,
+} from './types.ts'
+
+/** The admission facts the Gate reads without inspecting the body. */
+export interface GateFacts {
+  /** The sender is the bot itself. */
+  readonly self: boolean
+  /** The sender is within the served scope. */
+  readonly servedSender: boolean
+  /** The chat is within the served scope. */
+  readonly servedChat: boolean
+  /** One-to-one chat. */
+  readonly direct: boolean
+  /** The bot was mentioned, or the chat is direct. */
+  readonly addressed: boolean
+}
+
+/** Deployment-varying routing policy; absent allowlists admit everything. */
+export interface RouterPolicy {
+  /** Sender ids the router serves; absent = every sender. */
+  readonly senders?: readonly string[]
+  /** Chat ids the router serves; absent = every chat. */
+  readonly chats?: readonly string[]
+  /** Scope stamped into accepted mandates. */
+  readonly allowedScope?: string
+}
+
+/** Default authorization scope when the policy does not name one. */
+export const DEFAULT_ALLOWED_SCOPE = 'work within the requesting chat and its referenced material'
+
+/** One deterministic verdict. */
+export interface Verdict {
+  readonly kind: DecisionKind
+  readonly reason?: string
+}
+
+/** Request cues that make a message an action request. */
+const ACTION_REQUEST = /请|帮我|帮忙|麻烦|需要|要求|希望|给我|处理|搞定|写|改|修|建|加|删|部署|实现|优化|排查|分析|整理|生成|翻译|总结/
+/** Goal cues that establish a target state. */
+const GOAL_STATE = /完成|做到|达到|修复|通过|上线|解决|输出|整理成|跑通|交付|可用/
+/** Choice cues that leave a trade-off undecided. */
+const UNDECIDED_TRADEOFF = /还是|或者|要么|二选一|选哪个|该不该|要不要|能否|是不是|怎么样|纠结|拿不准/
+
+/**
+ * Admit a message without reading its body.
+ * @param facts - sender, scope, and addressing facts.
+ * @returns `filtered-out` for self or unserved messages, `explicit-request` for
+ *   addressed messages, and `inferred-candidate` for unaddressed group chatter.
+ */
+export function gateOf(facts: GateFacts): GateResult {
+  if (facts.self || !facts.servedSender || !facts.servedChat) return 'filtered-out'
+  if (facts.direct || facts.addressed) return 'explicit-request'
+  return 'inferred-candidate'
+}
+
+/**
+ * Judge the three pre-project facts from the message text (rule stub; the real
+ * model judge lands in M3).
+ * @param text - the plain message text.
+ * @returns the three booleans an `accept` needs to be all true.
+ */
+export function assess(text: string): Assessment {
+  return {
+    hasActionRequest: ACTION_REQUEST.test(text),
+    hasGoalState: GOAL_STATE.test(text),
+    hasNoUndecidedTradeoff: !UNDECIDED_TRADEOFF.test(text),
+  }
+}
+
+/**
+ * Turn a gate and its assessment into a verdict.
+ * @param gate - the admission result.
+ * @param assessment - present when the gate is `explicit-request`.
+ * @returns the verdict; `accept` only when all three assessment facts hold.
+ */
+export function decide(gate: GateResult, assessment?: Assessment): Verdict {
+  if (gate === 'filtered-out') return { kind: 'ignore', reason: 'filtered out by the gate' }
+  if (gate === 'inferred-candidate') return { kind: 'unavailable', reason: 'inferred candidate needs model judgment' }
+  if (assessment === undefined) return { kind: 'stop', reason: 'no assessment for an explicit request' }
+  if (!assessment.hasActionRequest) return { kind: 'ignore', reason: 'no action request' }
+  if (!assessment.hasGoalState) return { kind: 'stop', reason: 'goal state not established' }
+  if (!assessment.hasNoUndecidedTradeoff) return { kind: 'stop', reason: 'undecided trade-off' }
+  return { kind: 'accept' }
+}
+
+/** Result of routing one message through admission, judgment, and立项. */
+export interface RouteOutcome {
+  readonly trigger: Trigger
+  readonly thread: Thread
+  readonly gate: GateResult
+  readonly evaluation: Eval
+  readonly decision: Decision
+  /** Present only when the router opened a ticket (`accept`). */
+  readonly ticket?: Ticket
+}
+
+/** The admission facts of one message under a policy. */
+function factsOf(message: SourceMessage, policy: RouterPolicy): GateFacts {
+  return {
+    self: message.self,
+    servedSender: policy.senders === undefined || policy.senders.includes(message.senderId),
+    servedChat: policy.chats === undefined || policy.chats.includes(message.chatId),
+    direct: message.direct,
+    addressed: message.addressed,
+  }
+}
+
+/** The immutable mandate of an accepted message, recording which rules matched. */
+function buildMandate(source: TriggerSourceKind, assessment: Assessment, allowedScope?: string): Mandate {
+  return {
+    source,
+    matchedRules: matchedRules(assessment),
+    allowedScope: allowedScope ?? DEFAULT_ALLOWED_SCOPE,
+    policyVersion: 0,
+    preconditions: [],
+  }
+}
+
+/** The matched admission rules of an accepted message. */
+function matchedRules(assessment: Assessment): MandateRule[] {
+  return [
+    { rule: 'explicit-request', matched: true, reason: 'the sender addressed the bot' },
+    { rule: 'action-request', matched: assessment.hasActionRequest, reason: 'action request present' },
+    { rule: 'goal-state', matched: assessment.hasGoalState, reason: 'goal state established' },
+    { rule: 'no-undecided-tradeoff', matched: assessment.hasNoUndecidedTradeoff, reason: 'no undecided trade-off' },
+  ]
+}
+
+/**
+ * The routing main session: archive a message, admit and judge it, record the
+ * decision, and open a ticket on `accept`. It composes a {@link SourceAdapter}
+ * (sources role) with the engine's main-session writes.
+ */
+export class SuperagentRouter {
+  private readonly sources: SourceAdapter
+  private readonly session: EngineForMainSession
+
+  constructor(engine: SuperagentEngine, private readonly policy: RouterPolicy = {}) {
+    this.sources = new SourceAdapter(engine.forSources())
+    this.session = engine.forMainSession()
+  }
+
+  /**
+   * Route one normalized message to a decision and, on `accept`, a ticket.
+   * @param message - the normalized channel message.
+   * @returns the full outcome, with the ticket only when one was opened.
+   */
+  route(message: SourceMessage): RouteOutcome {
+    const { trigger, thread } = this.sources.ingest(message)
+    const gate = gateOf(factsOf(message, this.policy))
+    if (gate === 'explicit-request') return this.routeExplicit(trigger, thread, assess(message.text))
+    return this.routeInert(trigger, thread, gate)
+  }
+
+  private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment): RouteOutcome {
+    const verdict = decide('explicit-request', assessment)
+    const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
+    if (verdict.kind !== 'accept') return { trigger, thread, gate: 'explicit-request', evaluation, decision }
+    const { ticket } = this.session.createTicket({
+      threadId: thread.id,
+      mandate: buildMandate(trigger.source, assessment, this.policy.allowedScope),
+    })
+    return { trigger, thread, gate: 'explicit-request', evaluation, decision, ticket }
+  }
+
+  private routeInert(trigger: Trigger, thread: Thread, gate: GateResult): RouteOutcome {
+    const verdict = decide(gate)
+    const { eval: evaluation, decision } = this.record(thread.id, gate, undefined, verdict)
+    return { trigger, thread, gate, evaluation, decision }
+  }
+
+  private record(
+    threadId: Thread['id'],
+    gate: GateResult,
+    assessment: Assessment | undefined,
+    verdict: Verdict,
+  ): { eval: Eval; decision: Decision } {
+    return this.session.recordEval({
+      threadId,
+      gate,
+      ...(assessment === undefined ? {} : { assessment }),
+      decision: verdict.kind,
+      ...(verdict.reason === undefined ? {} : { reason: verdict.reason }),
+    })
+  }
+}

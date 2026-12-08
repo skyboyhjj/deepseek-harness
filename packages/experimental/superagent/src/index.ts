@@ -1,7 +1,8 @@
 /**
  * Super-agent domain: the "route + ticket + subscription direct" MVP data
  * layer. Re-exports the pure types, the single-writer engine, role-based
- * access views, and the outbox dispatch policy.
+ * access views, the outbox dispatch policy, the source adapters, and the
+ * deterministic router.
  * @module @deepseek-ai/dsh-superagent
  */
 
@@ -10,3 +11,5 @@ export * from './errors.ts'
 export * from './outbox.ts'
 export * from './engine.ts'
 export * from './roles.ts'
+export * from './source.ts'
+export * from './router.ts'

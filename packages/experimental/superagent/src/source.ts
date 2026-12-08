@@ -1,0 +1,106 @@
+/**
+ * Source adapters: normalize one channel message into a {@link Trigger} and
+ * archive it under its discussion {@link Thread}. The Feishu/Lark source is the
+ * first wired channel; every channel normalizes to the same {@link SourceMessage}
+ * and reuses {@link SourceAdapter}.
+ * @module @deepseek-ai/dsh-superagent
+ */
+
+import type { EngineForSources } from './roles.ts'
+import type { RecordTriggerResult, ThreadId } from './types.ts'
+
+/** The channel facts one source adapter hands the router. */
+export interface SourceMessage {
+  /** Platform message identity, unique within the channel. */
+  readonly messageId: string
+  /** Platform sender id (a Feishu open id). */
+  readonly senderId: string
+  /** Whether the sender is the bot itself; self messages never reach routing. */
+  readonly self: boolean
+  /** Platform chat id the message arrived in. */
+  readonly chatId: string
+  /** Whether the chat is one-to-one. */
+  readonly direct: boolean
+  /** Platform topic id; present when the message sits in a Feishu thread. */
+  readonly threadId?: string
+  /** Plain text body. */
+  readonly text: string
+  /** Whether the message addresses the bot (a mention, or a direct chat). */
+  readonly addressed: boolean
+  /** Platform arrival time, epoch milliseconds. */
+  readonly occurredAt: number
+}
+
+/**
+ * The archive key of one message: its platform topic when present, else the
+ * message itself. Messages sharing a key archive into one engine thread.
+ * @param message - the normalized message.
+ * @returns the thread archive key.
+ */
+export function threadKeyOf(message: SourceMessage): string {
+  return message.threadId === undefined
+    ? `${message.chatId}#${message.messageId}`
+    : `${message.chatId}#${message.threadId}`
+}
+
+/** The minimal Feishu/Lark facts `fromLarkMessage` reads. `@deepseek-ai/dsh-im`'s stored `ImMessage` satisfies it. */
+export interface LarkMessage {
+  /** Global message key (`${bot}|${id}`). */
+  readonly key: string
+  readonly sender: { readonly id: string; readonly self: boolean }
+  readonly chat: { readonly ref: { readonly id: string; readonly type: 'direct' | 'group' } }
+  readonly thread?: { readonly id: string }
+  readonly text: string
+  readonly addressed: boolean
+  readonly time: number
+}
+
+/**
+ * Normalize a Feishu/Lark message into the router's {@link SourceMessage}. The
+ * production wiring feeds this from the `im/message` event's stored message.
+ * @param message - the raw Lark message facts.
+ * @returns the normalized message.
+ */
+export function fromLarkMessage(message: LarkMessage): SourceMessage {
+  return {
+    messageId: message.key,
+    senderId: message.sender.id,
+    self: message.sender.self,
+    chatId: message.chat.ref.id,
+    direct: message.chat.ref.type === 'direct',
+    ...(message.thread === undefined ? {} : { threadId: message.thread.id }),
+    text: message.text,
+    addressed: message.addressed,
+    occurredAt: message.time,
+  }
+}
+
+/**
+ * Archive channel messages into engine threads keyed by {@link threadKeyOf}.
+ * The adapter owns the channel-key-to-thread-id mapping; the engine stays the
+ * only writer of state.
+ */
+export class SourceAdapter {
+  private readonly threads = new Map<string, ThreadId>()
+
+  constructor(private readonly engine: EngineForSources) {}
+
+  /**
+   * Archive one normalized message and return its trigger and owning thread.
+   * A message whose thread key is already archived joins that thread; a new key
+   * opens a fresh thread.
+   * @param message - the normalized message.
+   * @returns the archived trigger and its owning thread.
+   */
+  ingest(message: SourceMessage): RecordTriggerResult {
+    const key = threadKeyOf(message)
+    const threadId = this.threads.get(key)
+    const result = this.engine.recordTrigger({
+      source: 'group-message',
+      payload: message,
+      ...(threadId === undefined ? {} : { threadId }),
+    })
+    if (threadId === undefined) this.threads.set(key, result.thread.id)
+    return result
+  }
+}

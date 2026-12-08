@@ -387,8 +387,7 @@ export class SuperagentEngine {
   }
 
   private replaceOutbox(target: OutboxEntry, next: OutboxEntry): void {
-    const index = this.store.outbox.indexOf(target)
-    if (index !== -1) this.store.outbox[index] = next
+    this.store.outbox[this.store.outbox.indexOf(target)] = next
   }
 
   private nextId(prefix: string): string {

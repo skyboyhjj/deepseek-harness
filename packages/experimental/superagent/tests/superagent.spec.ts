@@ -1,8 +1,10 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
+  classifyOutboxError,
   computeBackoffDelay,
   DEFAULT_BACKOFF,
   FatalError,
+  isRetryableError,
   RetryableError,
   SuperagentEngine,
   SuperagentError,
@@ -112,6 +114,19 @@ describe('SuperagentEngine validation', () => {
     expect(() => engine.recordEval({ threadId: 'missing' as never, gate: 'filtered-out', decision: 'ignore' }))
       .toThrow(SuperagentError)
   })
+
+  it('rejects dispatching a ticket that does not exist', () => {
+    const engine = new SuperagentEngine()
+    expect(() => engine.dispatchAssignment('missing' as never)).toThrow(SuperagentError)
+  })
+
+  it('rejects a report against a missing assignment', () => {
+    const engine = new SuperagentEngine()
+    const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const { ticket } = engine.createTicket({ threadId: thread.id, mandate: mandate() })
+    expect(() => engine.recordReport({ ticketId: ticket.id, assignmentId: 'missing' as never, kind: 'progress' }))
+      .toThrow(SuperagentError)
+  })
 })
 
 describe('SuperagentEngine outbox', () => {
@@ -189,6 +204,25 @@ describe('role-based access', () => {
     expect(sources.recordTrigger).toBeTypeOf('function')
     expect(sources.recordReport).toBeTypeOf('function')
   })
+
+  it('exposes the people and setting roles', () => {
+    const engine = new SuperagentEngine()
+    expect(engine.forPeople().wakeTicket).toBeTypeOf('function')
+    expect(engine.forSetting().snapshot).toBeTypeOf('function')
+  })
+})
+
+describe('error classification', () => {
+  it('recognizes a retryable error', () => {
+    expect(isRetryableError(new RetryableError('x'))).toBe(true)
+    expect(isRetryableError(new FatalError('x'))).toBe(false)
+    expect(isRetryableError(new Error('x'))).toBe(false)
+  })
+
+  it('classifies a plain Error as retryable and a non-Error as fatal', () => {
+    expect(classifyOutboxError(new Error('boom'))).toBeInstanceOf(RetryableError)
+    expect(classifyOutboxError('boom')).toBeInstanceOf(FatalError)
+  })
 })
 
 describe('concurrent writes', () => {
@@ -214,5 +248,30 @@ describe('concurrent writes', () => {
     for (const assignment of snapshot.assignments) {
       expect(assignment.status).toBe('working')
     }
+  })
+})
+
+describe('report detail and drain idempotency', () => {
+  it('records a report with a detail', () => {
+    const engine = new SuperagentEngine()
+    const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const { ticket } = engine.createTicket({ threadId: thread.id, mandate: mandate() })
+    const { assignment } = engine.dispatchAssignment(ticket.id)
+    const { report } = engine.recordReport({
+      ticketId: ticket.id,
+      assignmentId: assignment.id,
+      kind: 'progress',
+      detail: 'working on it',
+    })
+    expect(report.detail).toBe('working on it')
+  })
+
+  it('skips already-settled entries on a later drain', () => {
+    const engine = new SuperagentEngine()
+    const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    engine.createTicket({ threadId: thread.id, mandate: mandate() })
+
+    expect(engine.drainOutbox(() => {}).dispatched).toBe(1)
+    expect(engine.drainOutbox(() => { throw new Error('must not run') }).dispatched).toBe(0)
   })
 })

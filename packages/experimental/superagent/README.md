@@ -9,9 +9,9 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@deepseek-ai/dsh-superagent` is the domain model and single-writer engine for the "route + ticket + subscription direct" Super-agent MVP. It defines the entities and state enums of the flow `Trigger → Thread → Eval → Decision → Ticket → Assignment → Report` and enforces every mutation through one transactional writer that records deferred side effects in an outbox.
+`@deepseek-ai/dsh-superagent` is the domain model, single-writer engine, source adapters, and deterministic router for the "route + ticket + subscription direct" Super-agent MVP. It defines the entities and state enums of the flow `Trigger → Thread → Eval → Decision → Ticket → Assignment → Report`, enforces every mutation through one transactional writer that records deferred side effects in an outbox, and routes inbound channel messages to a ticket or an ignore verdict.
 
-This package owns no model-facing tool, prompt, or Cordis service. It is a data layer consumed by future Router, Worker, and Channel plugins.
+This package owns no model-facing tool, prompt, or Cordis service. It is a data layer consumed by the Router and by future Worker and Channel plugins.
 
 ## Use this package
 
@@ -43,12 +43,18 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSession()`, `forPeople()`, and `forSetting()`.
 
+### Routing
+
+`SuperagentRouter` archives a normalized `SourceMessage` by thread, admits and judges it, records the `Decision`, and opens a ticket on `accept`. The Feishu/Lark source is wired through `fromLarkMessage`; other channels normalize to `SourceMessage` and reuse the same adapter.
+
 ## Understand the implementation
 
 | File | Owns |
 |---|---|
 | `src/types.ts` | pure types, entities, state enums, operation payloads |
 | `src/engine.ts` | the single-writer transactional state machine |
+| `src/source.ts` | source adapters: normalize a channel message and archive it by thread |
+| `src/router.ts` | deterministic Gate / Assessment / Decision and the routing main session |
 | `src/outbox.ts` | retry classification and jittered backoff |
 | `src/errors.ts` | structured domain and dispatch failures |
 | `src/roles.ts` | role-based `Pick` views |
@@ -64,5 +70,6 @@ Independent: this package owns no model request, so no KV-cache reuse depends on
 ## Known Limitations and Deferred Work
 
 - **No persistence backend** — the engine stores state in memory. Crash recovery and durable replay (M4) still need a storage backend and a session event projection.
+- **Deterministic assessment is a rule stub** — the message-text judgment is keyword-based; the real model judge lands in M3.
 - **Outbox is hand-drained** — lease, heartbeat renewal, and a dead-letter replayer are not implemented; a caller must re-invoke `drainOutbox` after a retryable backoff.
 - **Ticket completion is explicit** — a `ready` report settles the assignment round but does not close the ticket; callers must call `completeTicket` or `closeTicket` for the work-level lifecycle.
