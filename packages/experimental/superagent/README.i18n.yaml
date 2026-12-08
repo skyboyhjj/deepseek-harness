@@ -29,9 +29,12 @@
 /dsh-superagent/use-this-package/persistence-and-panel:
   en: eba7dc29781cfbd3
   zh: 424227a73440e93c
+/dsh-superagent/use-this-package/acceptance-and-measurement:
+  en: 0ac2ed05fbb061ec
+  zh: 5c78b84139615792
 /dsh-superagent/understand-the-implementation:
-  en: 64a6e0d72813630b
-  zh: 37f555ebf16994a3
+  en: 4240b5774d4b1dd1
+  zh: da38c7eb688c594d
 /dsh-superagent/model-experience:
   en: 616d61f3ff3066a1
   zh: adc1a1a15348f8d8
@@ -39,5 +42,5 @@
   en: ac72d24a32c6a97e
   zh: 9e44392277e96723
 /dsh-superagent/known-limitations-and-deferred-work:
-  en: feab59d908266f9b
-  zh: bb40c709d9291849
+  en: 7ecacef1200e58bc
+  zh: 007cf29e48515192

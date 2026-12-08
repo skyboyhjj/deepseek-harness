@@ -53,6 +53,10 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 `computeStats` 派生待办事项（死信 outbox、受阻/失败工单）、工单统计、进行中并发、token 成本与 p50/p95 完成耗时；`renderPanel` 把这些指标渲染为自包含的 HTML 报告。
 
+### 验收与实测
+
+`syntheticMessages` 生成确定性工作负载（噪声、工作请求、续作追问、越界追问），`runAcceptance` 端到端跑过 harness，`compareDirectRouting` 用同一负载分别开关订阅直通运行，给出路由判断量与缓存 token 的增量；`renderAcceptanceReport` 把该对比渲染为 HTML 报告。`SuperagentHarness.restore` 从快照重建 harness，用于断点/重启验收。
+
 ## 实现说明
 
 | 文件 | 职责 |
@@ -67,9 +71,10 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 | `src/workdir.ts` | 按工单隔离的工作目录 |
 | `src/worker.ts` | 执行器接缝与有界执行器池 |
 | `src/channel.ts` | 唯一回信地址的回信通道 |
-| `src/harness.ts` | 编排路由、执行与回信的组装根 |
+| `src/harness.ts` | 编排路由、执行与回信的组装根，含快照恢复 |
 | `src/persistence.ts` | JSON 快照序列化、校验与文件存储 |
 | `src/panel.ts` | 管理面板统计与 HTML 渲染 |
+| `src/acceptance.ts` | 合成负载、验收运行器、开关成本对比与报告 |
 
 ## Model Experience
 
@@ -82,7 +87,7 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 ## Known Limitations and Deferred Work
 
 - **持久化是单文件 JSON 快照** — 引擎在恢复时整份回放快照；多进程数据库、租约、心跳续租与死信重放器仍待后续。
-- **确定性判定是规则桩** — 消息文本判定基于关键词；真正的模型判定在 M3 落地。
+- **确定性判定是规则桩** — 消息文本判定与越界重核基于关键词；真正的模型判定仍待后续。
 - **outbox 手动驱动** — 未实现租约、心跳续租与死信重放器；调用方需在可重试退避后再次调用 `drainOutbox`。
 - **工单完结需显式触发** — `ready` 回执只结算单轮派工，不会关闭工单；工作级生命周期需调用 `completeTicket` 或 `closeTicket`。
 - **面板指标是确定性桩** — token 成本与完成耗时仅由本地状态计算，尚未接入真实模型/token 计量。

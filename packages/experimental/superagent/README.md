@@ -53,6 +53,10 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 
 `computeStats` derives attention items (dead outbox, blocked/failed tickets), ticket counts, in-flight concurrency, token costs, and p50/p95 completion times; `renderPanel` renders those figures as a self-contained HTML report.
 
+### Acceptance and measurement
+
+`syntheticMessages` generates a deterministic workload (noise, work requests, continuation follow-ups, and out-of-scope follow-ups), `runAcceptance` drives it end-to-end through a harness, and `compareDirectRouting` runs the same workload with subscription-direct routing on versus off, reporting the route-judgment and cached-token deltas. `renderAcceptanceReport` renders that comparison as an HTML report. `SuperagentHarness.restore` rebuilds a harness from a snapshot for breakpoint/restart acceptance.
+
 ## Understand the implementation
 
 | File | Owns |
@@ -67,9 +71,10 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 | `src/workdir.ts` | isolated per-ticket working directories |
 | `src/worker.ts` | the executor seam and the bounded worker pool |
 | `src/channel.ts` | the single-address reply channel |
-| `src/harness.ts` | the composition root wiring routing, execution, and replies |
+| `src/harness.ts` | the composition root wiring routing, execution, and replies, plus snapshot restore |
 | `src/persistence.ts` | JSON snapshot serialization, validation, and file store |
 | `src/panel.ts` | management panel statistics and HTML rendering |
+| `src/acceptance.ts` | synthetic load, acceptance runner, on/off cost comparison, and report |
 
 ## Model Experience
 
@@ -82,7 +87,7 @@ Independent: this package owns no model request, so no KV-cache reuse depends on
 ## Known Limitations and Deferred Work
 
 - **Persistence is a single-file JSON snapshot** — the engine replays the full snapshot on restore; a multi-process database with leases, heartbeat renewal, and a dead-letter replayer is still deferred.
-- **Deterministic assessment is a rule stub** — the message-text judgment is keyword-based; the real model judge lands in M3.
+- **Deterministic assessment is a rule stub** — the message-text judgment and handback re-check are keyword-based; the real model judge is deferred.
 - **Outbox is hand-drained** — lease, heartbeat renewal, and a dead-letter replayer are not implemented; a caller must re-invoke `drainOutbox` after a retryable backoff.
 - **Ticket completion is explicit** — a `ready` report settles the assignment round but does not close the ticket; callers must call `completeTicket` or `closeTicket` for the work-level lifecycle.
 - **Panel figures are deterministic stubs** — token costs and completion percentiles are computed from local state only; real model/token accounting is not wired.

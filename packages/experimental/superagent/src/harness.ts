@@ -16,6 +16,7 @@ import type {
   OutboxEffect,
   PrepareWorkdirPayload,
   ReplyChannelPayload,
+  SuperagentSnapshot,
   WakeExecutorPayload,
 } from './types.ts'
 
@@ -32,20 +33,40 @@ export interface SuperagentHarnessOptions {
 
 /** Wires the router, executor pool, and reply channel over one engine. */
 export class SuperagentHarness {
-  private readonly engine: SuperagentEngine
-  private readonly router: SuperagentRouter
-  private readonly session: EngineForMainSession
-  private readonly workdir: Workdir
-  private readonly pool: WorkerPool
-  private readonly channel: Channel
+  private engine!: SuperagentEngine
+  private router!: SuperagentRouter
+  private session!: EngineForMainSession
+  private workdir!: Workdir
+  private pool!: WorkerPool
+  private channel!: Channel
 
   constructor(options: SuperagentHarnessOptions = {}) {
-    this.engine = new SuperagentEngine(options.engine)
-    this.router = new SuperagentRouter(this.engine, options.policy)
-    this.session = this.engine.forMainSession()
+    this.wire(new SuperagentEngine(options.engine), options)
+  }
+
+  /**
+   * Rebuild a harness around a restored engine, wiring a fresh router, pool,
+   * workdir, and channel. Dispatched and dead outbox entries keep their status,
+   * so already-sent replies are not replayed; pending entries resume on the
+   * next {@link drain}.
+   * @param snapshot - the engine snapshot to restore from.
+   * @param options - the wiring options for the rebuilt harness.
+   * @returns A harness whose engine state equals the snapshot.
+   */
+  static restore(snapshot: SuperagentSnapshot, options: SuperagentHarnessOptions = {}): SuperagentHarness {
+    const harness = Object.create(SuperagentHarness.prototype) as SuperagentHarness
+    harness.wire(SuperagentEngine.restore(snapshot, options.engine), options)
+    return harness
+  }
+
+  /** Wire the router, pool, workdir, and channel over one engine. */
+  private wire(engine: SuperagentEngine, options: SuperagentHarnessOptions): void {
+    this.engine = engine
+    this.router = new SuperagentRouter(engine, options.policy)
+    this.session = engine.forMainSession()
     this.workdir = options.workdir ?? new MemoryWorkdir()
     this.channel = options.channel ?? new Channel()
-    this.pool = new WorkerPool(this.engine.forWorker(), this.workdir, {
+    this.pool = new WorkerPool(engine.forWorker(), this.workdir, {
       ...(options.worker === undefined ? {} : { worker: options.worker }),
       ...(options.maxConcurrent === undefined ? {} : { maxConcurrent: options.maxConcurrent }),
       ...(options.reservedWakeSlots === undefined ? {} : { reservedWakeSlots: options.reservedWakeSlots }),

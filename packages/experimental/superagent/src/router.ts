@@ -48,6 +48,8 @@ export interface RouterPolicy {
   readonly chats?: readonly string[]
   /** Scope stamped into accepted mandates. */
   readonly allowedScope?: string
+  /** Route subscribed-thread follow-ups directly; `false` re-evaluates them. */
+  readonly subscriptionDirect?: boolean
 }
 
 /** Default authorization scope when the policy does not name one. */
@@ -212,7 +214,7 @@ export class SuperagentRouter {
    */
   route(message: SourceMessage): RouteOutcome {
     const { trigger, thread } = this.sources.ingest(message)
-    if (thread.subscribedTicketId !== undefined) {
+    if (thread.subscribedTicketId !== undefined && this.policy.subscriptionDirect !== false) {
       return this.routeSubscribed(trigger, thread, message, thread.subscribedTicketId)
     }
     const gate = gateOf(factsOf(message, this.policy))
