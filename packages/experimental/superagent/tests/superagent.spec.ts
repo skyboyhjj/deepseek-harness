@@ -129,6 +129,60 @@ describe('SuperagentEngine validation', () => {
   })
 })
 
+describe('SuperagentEngine direct delivery', () => {
+  it('delivers a follow-up to its subscribed ticket and queues an executor wake', () => {
+    const engine = new SuperagentEngine()
+    const { trigger, thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const { ticket } = engine.createTicket({ threadId: thread.id, mandate: mandate() })
+
+    const { delivery, ticket: delivered } = engine.deliverDirect({ ticketId: ticket.id, triggerId: trigger.id })
+
+    expect(delivery.ticketId).toBe(ticket.id)
+    expect(delivery.triggerId).toBe(trigger.id)
+    expect(delivered.status).toBe('open')
+
+    const snapshot = engine.snapshot()
+    expect(snapshot.directDeliveries).toHaveLength(1)
+    expect(snapshot.pendingOutbox.some(entry => entry.effect.kind === 'wake-executor')).toBe(true)
+  })
+
+  it('wakes a dormant ticket on delivery', () => {
+    const engine = new SuperagentEngine()
+    const { trigger, thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const { ticket } = engine.createTicket({ threadId: thread.id, mandate: mandate() })
+    engine.completeTicket(ticket.id)
+
+    const { ticket: delivered } = engine.deliverDirect({ ticketId: ticket.id, triggerId: trigger.id })
+    expect(delivered.status).toBe('open')
+  })
+
+  it('rejects delivery from a trigger on an unsubscribed thread', () => {
+    const engine = new SuperagentEngine()
+    const { trigger } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const other = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const { ticket } = engine.createTicket({ threadId: other.thread.id, mandate: mandate() })
+
+    expect(() => engine.deliverDirect({ ticketId: ticket.id, triggerId: trigger.id })).toThrow(SuperagentError)
+  })
+
+  it('rejects delivery to a closed ticket', () => {
+    const engine = new SuperagentEngine()
+    const { trigger, thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const { ticket } = engine.createTicket({ threadId: thread.id, mandate: mandate() })
+    engine.closeTicket(ticket.id)
+
+    expect(() => engine.deliverDirect({ ticketId: ticket.id, triggerId: trigger.id })).toThrow(SuperagentError)
+  })
+
+  it('rejects delivery of a trigger that does not exist', () => {
+    const engine = new SuperagentEngine()
+    const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const { ticket } = engine.createTicket({ threadId: thread.id, mandate: mandate() })
+
+    expect(() => engine.deliverDirect({ ticketId: ticket.id, triggerId: 'missing' as never })).toThrow(SuperagentError)
+  })
+})
+
 describe('SuperagentEngine outbox', () => {
   it('records side effects atomically with state changes', () => {
     const engine = new SuperagentEngine()
@@ -137,8 +191,8 @@ describe('SuperagentEngine outbox', () => {
 
     const pending = engine.snapshot().pendingOutbox
     expect(pending).toHaveLength(1)
-    expect(pending[0].effect.kind).toBe('prepare-workdir')
-    expect(pending[0].idempotencyKey).toBe(pending[0].id)
+    expect(pending[0]!.effect.kind).toBe('prepare-workdir')
+    expect(pending[0]!.idempotencyKey).toBe(pending[0]!.id)
   })
 
   it('drains pending entries and marks successes dispatched', () => {

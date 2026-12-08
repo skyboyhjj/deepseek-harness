@@ -13,12 +13,15 @@ import type {
   Assessment,
   Decision,
   DecisionKind,
+  DirectDelivery,
   Eval,
   GateResult,
+  HandbackVerdict,
   Mandate,
   MandateRule,
   Thread,
   Ticket,
+  TicketId,
   Trigger,
   TriggerSourceKind,
 } from './types.ts'
@@ -62,6 +65,8 @@ const ACTION_REQUEST = /请|帮我|帮忙|麻烦|需要|要求|希望|给我|处
 const GOAL_STATE = /完成|做到|达到|修复|通过|上线|解决|输出|整理成|跑通|交付|可用/
 /** Choice cues that leave a trade-off undecided. */
 const UNDECIDED_TRADEOFF = /还是|或者|要么|二选一|选哪个|该不该|要不要|能否|是不是|怎么样|纠结|拿不准/
+/** Continuation cues that keep a follow-up inside the original mandate. */
+const CONTINUATION_CUE = /继续|接着|还有|补充|跟进|下一步|接下来|另外|顺带|追问|再问/
 
 /**
  * Admit a message without reading its body.
@@ -105,8 +110,34 @@ export function decide(gate: GateResult, assessment?: Assessment): Verdict {
   return { kind: 'accept' }
 }
 
-/** Result of routing one message through admission, judgment, and立项. */
-export interface RouteOutcome {
+/**
+ * Rule-stub scope re-check: a follow-up that raises a fresh action request
+ * without a continuation cue is treated as out of scope (M2). The real
+ * four-dimension model re-check lands in M3.
+ * @param text - the follow-up text.
+ * @returns whether the follow-up is out of the original mandate's scope.
+ */
+export function isOutOfScopeFollowup(text: string): boolean {
+  return ACTION_REQUEST.test(text) && !CONTINUATION_CUE.test(text)
+}
+
+/**
+ * Handback re-check against the ticket's lifecycle and, in M2, a rule-stub
+ * scope check.
+ * @param ticket - the subscribed ticket.
+ * @param message - the follow-up message.
+ * @returns `closed` for a closed ticket, `out-of-scope` for a fresh request,
+ *   and `valid` otherwise. `stale` is reserved for M4 external state.
+ */
+export function handbackCheck(ticket: Ticket, message: SourceMessage): HandbackVerdict {
+  if (ticket.status === 'closed') return 'closed'
+  if (isOutOfScopeFollowup(message.text)) return 'out-of-scope'
+  return 'valid'
+}
+
+/** Result of routing one message to a verdict and, on `accept`, a ticket. */
+export interface RoutedOutcome {
+  readonly kind: 'routed'
   readonly trigger: Trigger
   readonly thread: Thread
   readonly gate: GateResult
@@ -115,6 +146,18 @@ export interface RouteOutcome {
   /** Present only when the router opened a ticket (`accept`). */
   readonly ticket?: Ticket
 }
+
+/** Result of delivering a follow-up directly to its subscribed ticket. */
+export interface DirectOutcome {
+  readonly kind: 'direct'
+  readonly trigger: Trigger
+  readonly thread: Thread
+  readonly delivery: DirectDelivery
+  readonly ticket: Ticket
+}
+
+/** Result of routing one message: a routed verdict, or a direct delivery. */
+export type RouteOutcome = RoutedOutcome | DirectOutcome
 
 /** The admission facts of one message under a policy. */
 function factsOf(message: SourceMessage, policy: RouterPolicy): GateFacts {
@@ -169,26 +212,47 @@ export class SuperagentRouter {
    */
   route(message: SourceMessage): RouteOutcome {
     const { trigger, thread } = this.sources.ingest(message)
+    if (thread.subscribedTicketId !== undefined) {
+      return this.routeSubscribed(trigger, thread, message, thread.subscribedTicketId)
+    }
     const gate = gateOf(factsOf(message, this.policy))
     if (gate === 'explicit-request') return this.routeExplicit(trigger, thread, assess(message.text))
     return this.routeInert(trigger, thread, gate)
   }
 
-  private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment): RouteOutcome {
+  private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment): RoutedOutcome {
     const verdict = decide('explicit-request', assessment)
     const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
-    if (verdict.kind !== 'accept') return { trigger, thread, gate: 'explicit-request', evaluation, decision }
+    if (verdict.kind !== 'accept') {
+      return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision }
+    }
     const { ticket } = this.session.createTicket({
       threadId: thread.id,
       mandate: buildMandate(trigger.source, assessment, this.policy.allowedScope),
     })
-    return { trigger, thread, gate: 'explicit-request', evaluation, decision, ticket }
+    return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, ticket }
   }
 
-  private routeInert(trigger: Trigger, thread: Thread, gate: GateResult): RouteOutcome {
+  private routeInert(trigger: Trigger, thread: Thread, gate: GateResult): RoutedOutcome {
     const verdict = decide(gate)
     const { eval: evaluation, decision } = this.record(thread.id, gate, undefined, verdict)
-    return { trigger, thread, gate, evaluation, decision }
+    return { kind: 'routed', trigger, thread, gate, evaluation, decision }
+  }
+
+  private routeSubscribed(trigger: Trigger, thread: Thread, message: SourceMessage, ticketId: TicketId): RouteOutcome {
+    const ticket = this.session.ticket(ticketId)
+    const verdict = handbackCheck(ticket, message)
+    if (verdict === 'valid') {
+      const { delivery, ticket: delivered } = this.session.deliverDirect({ ticketId, triggerId: trigger.id })
+      return { kind: 'direct', trigger, thread, delivery, ticket: delivered }
+    }
+    return this.handback(trigger, thread, verdict)
+  }
+
+  private handback(trigger: Trigger, thread: Thread, verdict: HandbackVerdict): RoutedOutcome {
+    const reason = verdict === 'closed' ? 'ticket closed' : `${verdict} follow-up returned to the router`
+    const { eval: evaluation, decision } = this.record(thread.id, 'filtered-out', undefined, { kind: 'ignore', reason })
+    return { kind: 'routed', trigger, thread, gate: 'filtered-out', evaluation, decision }
   }
 
   private record(

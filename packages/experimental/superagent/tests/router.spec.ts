@@ -8,6 +8,8 @@ import {
   fromLarkMessage,
   gateOf,
   threadKeyOf,
+  type RouteOutcome,
+  type RoutedOutcome,
   type SourceMessage,
 } from '../src/index.ts'
 
@@ -23,6 +25,12 @@ function message(overrides: Partial<SourceMessage> = {}): SourceMessage {
     occurredAt: 1,
     ...overrides,
   }
+}
+
+/** Narrow a route outcome to the routed variant expected by M1 tests. */
+function routed(outcome: RouteOutcome): RoutedOutcome {
+  if (outcome.kind !== 'routed') throw new Error(`expected a routed outcome, got ${outcome.kind}`)
+  return outcome
 }
 
 describe('fromLarkMessage', () => {
@@ -129,7 +137,7 @@ describe('assess and decide', () => {
 describe('SuperagentRouter', () => {
   it('opens a ticket for an explicit request and records the decision', () => {
     const engine = new SuperagentEngine()
-    const outcome = new SuperagentRouter(engine).route(message())
+    const outcome = routed(new SuperagentRouter(engine).route(message()))
 
     expect(outcome.gate).toBe('explicit-request')
     expect(outcome.decision.kind).toBe('accept')
@@ -140,14 +148,14 @@ describe('SuperagentRouter', () => {
 
     const snapshot = engine.snapshot()
     expect(snapshot.decisions).toHaveLength(1)
-    expect(snapshot.decisions[0].kind).toBe('accept')
+    expect(snapshot.decisions[0]!.kind).toBe('accept')
     expect(snapshot.tickets).toHaveLength(1)
-    expect(snapshot.threads[0].subscribedTicketId).toBe(outcome.ticket!.id)
+    expect(snapshot.threads[0]!.subscribedTicketId).toBe(outcome.ticket!.id)
   })
 
   it('ignores a self or unserved message without opening a ticket', () => {
     const engine = new SuperagentEngine()
-    const outcome = new SuperagentRouter(engine).route(message({ self: true }))
+    const outcome = routed(new SuperagentRouter(engine).route(message({ self: true })))
 
     expect(outcome.gate).toBe('filtered-out')
     expect(outcome.decision.kind).toBe('ignore')
@@ -157,7 +165,7 @@ describe('SuperagentRouter', () => {
 
   it('marks an unaddressed group message unavailable (no inference in M1)', () => {
     const engine = new SuperagentEngine()
-    const outcome = new SuperagentRouter(engine).route(message({ addressed: false }))
+    const outcome = routed(new SuperagentRouter(engine).route(message({ addressed: false })))
 
     expect(outcome.gate).toBe('inferred-candidate')
     expect(outcome.decision.kind).toBe('unavailable')
@@ -166,7 +174,7 @@ describe('SuperagentRouter', () => {
 
   it('stops an explicit request without a goal state', () => {
     const engine = new SuperagentEngine()
-    const outcome = new SuperagentRouter(engine).route(message({ text: '请帮我看看这个报错' }))
+    const outcome = routed(new SuperagentRouter(engine).route(message({ text: '请帮我看看这个报错' })))
 
     expect(outcome.gate).toBe('explicit-request')
     expect(outcome.decision.kind).toBe('stop')
@@ -175,21 +183,87 @@ describe('SuperagentRouter', () => {
 
   it('honors sender and chat allowlists', () => {
     const admitted = new SuperagentRouter(new SuperagentEngine(), { senders: ['ou_alice'], chats: ['oc_group'] })
-    expect(admitted.route(message()).gate).toBe('explicit-request')
+    expect(routed(admitted.route(message())).gate).toBe('explicit-request')
 
     const senderMiss = new SuperagentRouter(new SuperagentEngine(), { senders: ['ou_bob'] })
-    expect(senderMiss.route(message()).decision.kind).toBe('ignore')
+    expect(routed(senderMiss.route(message())).decision.kind).toBe('ignore')
 
     const chatMiss = new SuperagentRouter(new SuperagentEngine(), { chats: ['oc_other'] })
-    expect(chatMiss.route(message()).decision.kind).toBe('ignore')
+    expect(routed(chatMiss.route(message())).decision.kind).toBe('ignore')
   })
 
   it('stamps the policy version and a custom scope into the mandate', () => {
     const engine = new SuperagentEngine()
     engine.setPolicyVersion(7)
-    const outcome = new SuperagentRouter(engine, { allowedScope: 'only referenced docs' }).route(message())
+    const outcome = routed(new SuperagentRouter(engine, { allowedScope: 'only referenced docs' }).route(message()))
 
     expect(outcome.ticket!.mandate.policyVersion).toBe(7)
     expect(outcome.ticket!.mandate.allowedScope).toBe('only referenced docs')
+  })
+})
+
+describe('SuperagentRouter direct delivery and handback', () => {
+  it('delivers a continuation follow-up directly to the subscribed ticket', () => {
+    const engine = new SuperagentEngine()
+    const router = new SuperagentRouter(engine)
+    const first = routed(router.route(message({ threadId: 'omt_9' })))
+    const ticketId = first.ticket!.id
+
+    const follow = router.route(message({ messageId: 'om_2', threadId: 'omt_9', text: '继续，把结论也加上' }))
+
+    expect(follow.kind).toBe('direct')
+    if (follow.kind !== 'direct') throw new Error('expected a direct outcome')
+    expect(follow.ticket.id).toBe(ticketId)
+    expect(follow.delivery.ticketId).toBe(ticketId)
+    expect(follow.delivery.triggerId).toBe(follow.trigger.id)
+
+    const snapshot = engine.snapshot()
+    expect(snapshot.decisions).toHaveLength(1)
+    expect(snapshot.directDeliveries).toHaveLength(1)
+  })
+
+  it('wakes a dormant ticket on a direct follow-up', () => {
+    const engine = new SuperagentEngine()
+    const router = new SuperagentRouter(engine)
+    const first = routed(router.route(message({ threadId: 'omt_9' })))
+    engine.completeTicket(first.ticket!.id)
+
+    const follow = router.route(message({ messageId: 'om_2', threadId: 'omt_9', text: '继续' }))
+
+    expect(follow.kind).toBe('direct')
+    if (follow.kind !== 'direct') throw new Error('expected a direct outcome')
+    expect(follow.ticket.status).toBe('open')
+  })
+
+  it('returns an out-of-scope follow-up to the router instead of delivering', () => {
+    const engine = new SuperagentEngine()
+    const router = new SuperagentRouter(engine)
+    expect(routed(router.route(message({ threadId: 'omt_9' }))).ticket).toBeDefined()
+
+    const follow = router.route(message({ messageId: 'om_2', threadId: 'omt_9', text: '请帮我重新设计官网首页' }))
+
+    expect(follow.kind).toBe('routed')
+    if (follow.kind !== 'routed') throw new Error('expected a routed outcome')
+    expect(follow.gate).toBe('filtered-out')
+    expect(follow.decision.kind).toBe('ignore')
+
+    const snapshot = engine.snapshot()
+    expect(snapshot.directDeliveries).toHaveLength(0)
+    expect(snapshot.decisions).toHaveLength(2)
+  })
+
+  it('ignores a follow-up on a closed ticket', () => {
+    const engine = new SuperagentEngine()
+    const router = new SuperagentRouter(engine)
+    const first = routed(router.route(message({ threadId: 'omt_9' })))
+    engine.closeTicket(first.ticket!.id)
+
+    const follow = router.route(message({ messageId: 'om_2', threadId: 'omt_9', text: '继续' }))
+
+    expect(follow.kind).toBe('routed')
+    if (follow.kind !== 'routed') throw new Error('expected a routed outcome')
+    expect(follow.decision.kind).toBe('ignore')
+    expect(follow.decision.reason).toBe('ticket closed')
+    expect(engine.snapshot().directDeliveries).toHaveLength(0)
   })
 })

@@ -17,6 +17,10 @@ import type {
   CreateTicketResult,
   Decision,
   DecisionId,
+  DeliverDirectInput,
+  DeliverDirectResult,
+  DirectDelivery,
+  DirectDeliveryId,
   DispatchAssignmentResult,
   Eval,
   EvalId,
@@ -51,6 +55,7 @@ interface Store {
   tickets: Map<TicketId, Ticket>
   assignments: Map<AssignmentId, Assignment>
   reports: Map<ReportId, Report>
+  directDeliveries: Map<DirectDeliveryId, DirectDelivery>
   outbox: OutboxEntry[]
   policyVersion: number
   /** Monotonic accepted-commit counter. */
@@ -87,6 +92,7 @@ function createStore(): Store {
     tickets: new Map<TicketId, Ticket>(),
     assignments: new Map<AssignmentId, Assignment>(),
     reports: new Map<ReportId, Report>(),
+    directDeliveries: new Map<DirectDeliveryId, DirectDelivery>(),
     outbox: [],
     policyVersion: 0,
     version: 0,
@@ -121,6 +127,7 @@ export class SuperagentEngine {
         occurredAt: this.now(),
         payload: input.payload,
       }
+      store.triggers.set(triggerId, trigger)
       const thread = input.threadId !== undefined
         ? this.appendToExistingThread(store, threadId, triggerId)
         : this.newThread(store, threadId, triggerId)
@@ -209,6 +216,36 @@ export class SuperagentEngine {
       return {
         result: { assignment },
         effects: [{ kind: 'wake-executor', payload: { ticketId, assignmentId } }],
+      }
+    }).result
+  }
+
+  /**
+   * Deliver one follow-up trigger directly to its subscribed ticket, bypassing
+   * evaluation. The trigger's thread must already subscribe to the ticket; a
+   * dormant ticket is woken, and an executor wake is queued.
+   * @param input - the subscribed ticket and the follow-up trigger.
+   * @returns The delivery record and the (possibly woken) ticket.
+   */
+  deliverDirect(input: DeliverDirectInput): DeliverDirectResult {
+    return this.transact((store) => {
+      const trigger = this.requireTrigger(store, input.triggerId)
+      const thread = this.requireThread(store, trigger.threadId)
+      this.requireSubscribed(thread, input.ticketId)
+      const ticket = this.requireTicket(store, input.ticketId)
+      this.requireNotClosed(ticket)
+      const delivery: DirectDelivery = {
+        id: brandString<DirectDeliveryId>(this.nextId('dld')),
+        ticketId: input.ticketId,
+        triggerId: input.triggerId,
+        deliveredAt: this.now(),
+      }
+      store.directDeliveries.set(delivery.id, delivery)
+      const delivered: Ticket = ticket.status === 'dormant' ? { ...ticket, status: 'open' } : ticket
+      store.tickets.set(input.ticketId, delivered)
+      return {
+        result: { delivery, ticket: delivered },
+        effects: [{ kind: 'wake-executor', payload: { ticketId: input.ticketId, triggerId: input.triggerId } }],
       }
     }).result
   }
@@ -303,6 +340,15 @@ export class SuperagentEngine {
     })
   }
 
+  /**
+   * Read one ticket by id.
+   * @param ticketId - the ticket id.
+   * @returns The ticket; throws `SUPERAGENT_TICKET_NOT_FOUND` when absent.
+   */
+  ticket(ticketId: TicketId): Ticket {
+    return this.requireTicket(this.store, ticketId)
+  }
+
   /** @returns The source-adapter view of this engine. */
   forSources(): EngineForSources {
     return this
@@ -333,6 +379,7 @@ export class SuperagentEngine {
       tickets: [...this.store.tickets.values()],
       assignments: [...this.store.assignments.values()],
       reports: [...this.store.reports.values()],
+      directDeliveries: [...this.store.directDeliveries.values()],
       pendingOutbox: this.store.outbox.filter(entry => entry.status === 'pending'),
       policyVersion: this.store.policyVersion,
       version: this.store.version,
@@ -426,9 +473,21 @@ export class SuperagentEngine {
     return assignment
   }
 
+  private requireTrigger(store: Store, triggerId: TriggerId): Trigger {
+    const trigger = store.triggers.get(triggerId)
+    if (trigger === undefined) this.fail('SUPERAGENT_TRIGGER_NOT_FOUND', `trigger not found: ${triggerId}`)
+    return trigger
+  }
+
   private requireNoSubscription(thread: Thread): void {
     if (thread.subscribedTicketId !== undefined) {
       this.fail('SUPERAGENT_DUPLICATE_ID', `thread already subscribed: ${thread.id}`)
+    }
+  }
+
+  private requireSubscribed(thread: Thread, ticketId: TicketId): void {
+    if (thread.subscribedTicketId !== ticketId) {
+      this.fail('SUPERAGENT_NOT_SUBSCRIBED', `thread not subscribed to ticket: ${thread.id}`)
     }
   }
 
@@ -441,6 +500,12 @@ export class SuperagentEngine {
   private requireDormant(ticket: Ticket): void {
     if (ticket.status !== 'dormant') {
       this.fail('SUPERAGENT_TICKET_NOT_DORMANT', `ticket not dormant: ${ticket.id} is ${ticket.status}`)
+    }
+  }
+
+  private requireNotClosed(ticket: Ticket): void {
+    if (ticket.status === 'closed') {
+      this.fail('SUPERAGENT_TICKET_CLOSED', `ticket closed: ${ticket.id}`)
     }
   }
 

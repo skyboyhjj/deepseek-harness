@@ -27,6 +27,8 @@ export type AssignmentId = Branded<'AssignmentId'>
 export type ReportId = Branded<'ReportId'>
 /** Identifies one deferred outbox side effect. */
 export type OutboxId = Branded<'OutboxId'>
+/** Identifies one direct delivery of a follow-up to a subscribed ticket. */
+export type DirectDeliveryId = Branded<'DirectDeliveryId'>
 
 // -- Sources ---------------------------------------------------------------
 
@@ -189,6 +191,19 @@ export interface OutboxEntry {
   readonly lastError?: string
 }
 
+// -- Direct delivery --------------------------------------------------------
+
+/** Handback re-check exit: only `valid` is delivered directly to the ticket. */
+export type HandbackVerdict = 'valid' | 'out-of-scope' | 'stale' | 'closed'
+
+/** One direct delivery of a subscribed thread's follow-up, bypassing evaluation. */
+export interface DirectDelivery {
+  readonly id: DirectDeliveryId
+  readonly ticketId: TicketId
+  readonly triggerId: TriggerId
+  readonly deliveredAt: number
+}
+
 // -- Operations ------------------------------------------------------------
 
 export interface RecordTriggerInput {
@@ -241,6 +256,16 @@ export interface RecordReportResult {
   readonly assignment: Assignment
 }
 
+export interface DeliverDirectInput {
+  readonly ticketId: TicketId
+  readonly triggerId: TriggerId
+}
+
+export interface DeliverDirectResult {
+  readonly delivery: DirectDelivery
+  readonly ticket: Ticket
+}
+
 // -- Snapshot and errors ---------------------------------------------------
 
 /** Immutable read-only view of all engine state, for inspection and tests. */
@@ -252,6 +277,7 @@ export interface SuperagentSnapshot {
   readonly tickets: readonly Ticket[]
   readonly assignments: readonly Assignment[]
   readonly reports: readonly Report[]
+  readonly directDeliveries: readonly DirectDelivery[]
   readonly pendingOutbox: readonly OutboxEntry[]
   readonly policyVersion: number
   /** Monotonic commit counter; every accepted mutation increments it. */
@@ -267,3 +293,5 @@ export type SuperagentErrorCode =
   | 'SUPERAGENT_INVALID_TRANSITION'
   | 'SUPERAGENT_TICKET_CLOSED'
   | 'SUPERAGENT_TICKET_NOT_DORMANT'
+  | 'SUPERAGENT_TRIGGER_NOT_FOUND'
+  | 'SUPERAGENT_NOT_SUBSCRIBED'

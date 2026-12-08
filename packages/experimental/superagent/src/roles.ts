@@ -13,7 +13,7 @@ export type EngineForSources = Pick<SuperagentEngine, 'recordTrigger' | 'recordR
 /** The routing main session evaluates, opens tickets, and dispatches work. */
 export type EngineForMainSession = Pick<
   SuperagentEngine,
-  'recordEval' | 'createTicket' | 'dispatchAssignment' | 'completeTicket'
+  'recordEval' | 'createTicket' | 'dispatchAssignment' | 'completeTicket' | 'deliverDirect' | 'ticket'
 >
 
 /** Humans wake dormant work and permanently close tickets. */
