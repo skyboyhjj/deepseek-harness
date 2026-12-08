@@ -9,7 +9,7 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { RetryableError, SuperagentError } from './errors.ts'
 import { classifyOutboxError } from './outbox.ts'
-import type { EngineForMainSession, EngineForPeople, EngineForSetting, EngineForSources } from './roles.ts'
+import type { EngineForMainSession, EngineForPeople, EngineForSetting, EngineForSources, EngineForWorker } from './roles.ts'
 import type {
   Assignment,
   AssignmentId,
@@ -71,6 +71,9 @@ export interface SuperagentEngineOptions {
 
 /** Execute one outbox effect; throws {@link RetryableError} or a fatal error. */
 export type OutboxDispatcher = (effect: OutboxEffect) => void
+
+/** Execute one outbox effect asynchronously; resolves when the effect completes. */
+export type AsyncOutboxDispatcher = (effect: OutboxEffect) => void | Promise<void>
 
 /** Result of one outbox drain pass. */
 export interface DrainOutboxResult {
@@ -203,19 +206,10 @@ export class SuperagentEngine {
     return this.transact((store) => {
       const ticket = this.requireTicket(store, ticketId)
       this.requireOpen(ticket)
-      const assignmentId = brandString<AssignmentId>(this.nextId('asg'))
-      const assignment: Assignment = {
-        id: assignmentId,
-        ticketId,
-        sequence: ticket.assignmentIds.length + 1,
-        status: 'dispatched',
-        createdAt: this.now(),
-      }
-      store.assignments.set(assignmentId, assignment)
-      store.tickets.set(ticketId, { ...ticket, assignmentIds: [...ticket.assignmentIds, assignmentId] })
+      const { assignment } = this.appendAssignment(store, ticket)
       return {
         result: { assignment },
-        effects: [{ kind: 'wake-executor', payload: { ticketId, assignmentId } }],
+        effects: [{ kind: 'wake-executor', payload: { ticketId, assignmentId: assignment.id, reserved: false } }],
       }
     }).result
   }
@@ -223,9 +217,10 @@ export class SuperagentEngine {
   /**
    * Deliver one follow-up trigger directly to its subscribed ticket, bypassing
    * evaluation. The trigger's thread must already subscribe to the ticket; a
-   * dormant ticket is woken, and an executor wake is queued.
+   * dormant ticket is woken, a fresh assignment round is dispatched, and a
+   * reserved executor wake is queued.
    * @param input - the subscribed ticket and the follow-up trigger.
-   * @returns The delivery record and the (possibly woken) ticket.
+   * @returns The delivery record and the (possibly woken) ticket with its new round.
    */
   deliverDirect(input: DeliverDirectInput): DeliverDirectResult {
     return this.transact((store) => {
@@ -241,11 +236,11 @@ export class SuperagentEngine {
         deliveredAt: this.now(),
       }
       store.directDeliveries.set(delivery.id, delivery)
-      const delivered: Ticket = ticket.status === 'dormant' ? { ...ticket, status: 'open' } : ticket
-      store.tickets.set(input.ticketId, delivered)
+      const woken: Ticket = ticket.status === 'dormant' ? { ...ticket, status: 'open' } : ticket
+      const { assignment, ticket: delivered } = this.appendAssignment(store, woken)
       return {
         result: { delivery, ticket: delivered },
-        effects: [{ kind: 'wake-executor', payload: { ticketId: input.ticketId, triggerId: input.triggerId } }],
+        effects: [{ kind: 'wake-executor', payload: { ticketId: input.ticketId, assignmentId: assignment.id, reserved: true } }],
       }
     }).result
   }
@@ -349,6 +344,15 @@ export class SuperagentEngine {
     return this.requireTicket(this.store, ticketId)
   }
 
+  /**
+   * Read one report by id.
+   * @param reportId - the report id.
+   * @returns The report; throws `SUPERAGENT_REPORT_NOT_FOUND` when absent.
+   */
+  report(reportId: ReportId): Report {
+    return this.requireReport(this.store, reportId)
+  }
+
   /** @returns The source-adapter view of this engine. */
   forSources(): EngineForSources {
     return this
@@ -356,6 +360,11 @@ export class SuperagentEngine {
 
   /** @returns The routing main-session view of this engine. */
   forMainSession(): EngineForMainSession {
+    return this
+  }
+
+  /** @returns The executor view of this engine. */
+  forWorker(): EngineForWorker {
     return this
   }
 
@@ -417,6 +426,38 @@ export class SuperagentEngine {
     return { dispatched, dead, remaining }
   }
 
+  /**
+   * Asynchronous counterpart of {@link drainOutbox}: await each pending entry's
+   * dispatch, so executor wakes can run (and record reports) before the pass
+   * finishes. Entries queued during dispatch are processed in the same pass.
+   * @param dispatch - executor for one effect, optionally async.
+   * @param maxAttempts - attempts before dead-letter; real side-effect failures only.
+   * @returns Counts of dispatched, dead-lettered, and remaining pending entries.
+   */
+  async drainOutboxAsync(dispatch: AsyncOutboxDispatcher, maxAttempts = 5): Promise<DrainOutboxResult> {
+    let dispatched = 0
+    let dead = 0
+    for (let i = 0; i < this.store.outbox.length; i += 1) {
+      const entry = this.store.outbox[i]!
+      if (entry.status !== 'pending') continue
+      try {
+        await dispatch(entry.effect)
+        this.replaceOutbox(entry, { ...entry, status: 'dispatched' })
+        dispatched += 1
+      } catch (error: unknown) {
+        const classified = classifyOutboxError(error)
+        const attempts = entry.attempts + 1
+        const retryable = classified instanceof RetryableError && attempts < maxAttempts
+        this.replaceOutbox(entry, retryable
+          ? { ...entry, attempts, lastError: classified.message }
+          : { ...entry, attempts, status: 'dead', lastError: classified.message })
+        if (!retryable) dead += 1
+      }
+    }
+    const remaining = this.store.outbox.filter(entry => entry.status === 'pending').length
+    return { dispatched, dead, remaining }
+  }
+
   /** The single, synchronous mutation point; state and outbox commit together. */
   private transact<T>(
     mutate: (store: Store) => { result: T; effects: readonly OutboxEffect[] },
@@ -440,6 +481,21 @@ export class SuperagentEngine {
   private nextId(prefix: string): string {
     this.store.seq += 1
     return `${prefix}-${this.store.seq}`
+  }
+
+  private appendAssignment(store: Store, ticket: Ticket): { assignment: Assignment; ticket: Ticket } {
+    const assignmentId = brandString<AssignmentId>(this.nextId('asg'))
+    const assignment: Assignment = {
+      id: assignmentId,
+      ticketId: ticket.id,
+      sequence: ticket.assignmentIds.length + 1,
+      status: 'dispatched',
+      createdAt: this.now(),
+    }
+    store.assignments.set(assignmentId, assignment)
+    const next: Ticket = { ...ticket, assignmentIds: [...ticket.assignmentIds, assignmentId] }
+    store.tickets.set(ticket.id, next)
+    return { assignment, ticket: next }
   }
 
   private newThread(store: Store, threadId: ThreadId, triggerId: TriggerId): Thread {
@@ -471,6 +527,12 @@ export class SuperagentEngine {
     const assignment = store.assignments.get(assignmentId)
     if (assignment === undefined) this.fail('SUPERAGENT_ASSIGNMENT_NOT_FOUND', `assignment not found: ${assignmentId}`)
     return assignment
+  }
+
+  private requireReport(store: Store, reportId: ReportId): Report {
+    const report = store.reports.get(reportId)
+    if (report === undefined) this.fail('SUPERAGENT_REPORT_NOT_FOUND', `report not found: ${reportId}`)
+    return report
   }
 
   private requireTrigger(store: Store, triggerId: TriggerId): Trigger {

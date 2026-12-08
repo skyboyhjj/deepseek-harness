@@ -29,6 +29,8 @@ export type ReportId = Branded<'ReportId'>
 export type OutboxId = Branded<'OutboxId'>
 /** Identifies one direct delivery of a follow-up to a subscribed ticket. */
 export type DirectDeliveryId = Branded<'DirectDeliveryId'>
+/** Identifies one outbound channel reply. */
+export type ReplyId = Branded<'ReplyId'>
 
 // -- Sources ---------------------------------------------------------------
 
@@ -178,6 +180,25 @@ export interface OutboxEffect {
   readonly payload: unknown
 }
 
+/** Payload of a `prepare-workdir` effect. */
+export interface PrepareWorkdirPayload {
+  readonly ticketId: TicketId
+}
+
+/** Payload of a `wake-executor` effect. */
+export interface WakeExecutorPayload {
+  readonly ticketId: TicketId
+  readonly assignmentId: AssignmentId
+  /** True for a human follow-up wake, which uses a reserved slot. */
+  readonly reserved: boolean
+}
+
+/** Payload of a `reply-channel` effect. */
+export interface ReplyChannelPayload {
+  readonly ticketId: TicketId
+  readonly reportId: ReportId
+}
+
 /** Dispatch lifecycle of one outbox entry. */
 export type OutboxStatus = 'pending' | 'dispatched' | 'dead'
 
@@ -202,6 +223,21 @@ export interface DirectDelivery {
   readonly ticketId: TicketId
   readonly triggerId: TriggerId
   readonly deliveredAt: number
+}
+
+// -- Reply -------------------------------------------------------------------
+
+/** One outbound reply, condensed to a single summary for a single destination. */
+export interface Reply {
+  readonly id: ReplyId
+  readonly ticketId: TicketId
+  /** The report whose conclusion this reply summarizes. */
+  readonly reportId: ReportId
+  /** The single reply address; never a broadcast. */
+  readonly destination: string
+  /** The condensed conclusion summary. */
+  readonly summary: string
+  readonly sentAt: number
 }
 
 // -- Operations ------------------------------------------------------------
@@ -295,3 +331,4 @@ export type SuperagentErrorCode =
   | 'SUPERAGENT_TICKET_NOT_DORMANT'
   | 'SUPERAGENT_TRIGGER_NOT_FOUND'
   | 'SUPERAGENT_NOT_SUBSCRIBED'
+  | 'SUPERAGENT_REPORT_NOT_FOUND'

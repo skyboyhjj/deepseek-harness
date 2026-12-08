@@ -16,6 +16,9 @@ export type EngineForMainSession = Pick<
   'recordEval' | 'createTicket' | 'dispatchAssignment' | 'completeTicket' | 'deliverDirect' | 'ticket'
 >
 
+/** Executors report their status after one simulated round. */
+export type EngineForWorker = Pick<SuperagentEngine, 'recordReport'>
+
 /** Humans wake dormant work and permanently close tickets. */
 export type EngineForPeople = Pick<SuperagentEngine, 'wakeTicket' | 'closeTicket'>
 
