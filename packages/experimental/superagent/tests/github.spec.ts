@@ -100,17 +100,16 @@ describe('GithubConnector.poll', () => {
     expect(second[1]!.source).toBe('issue')
   })
 
-  it('marks pull-request comments as pr-comment and the bot itself as self', async () => {
+  it('marks pull-request comments as pr-comment and skips the bot own comments', async () => {
     const { cli } = recordingCli([
       { stdout: JSON.stringify([issue(1, 'PR 标题', 'alice', true)]), stderr: '', code: 0 },
-      { stdout: JSON.stringify([comment(1, 1, 'review', 'gh-bot')]), stderr: '', code: 0 },
+      { stdout: JSON.stringify([comment(1, 1, 'review', 'alice'), comment(2, 1, 'bot 回执', 'gh-bot')]), stderr: '', code: 0 },
     ])
     const connector = new GithubConnector({ cli, repo: 'o/r', botLogin: 'gh-bot' })
 
     const messages = await connector.poll()
-    expect(messages).toHaveLength(2)
+    expect(messages.map(message => message.messageId)).toEqual(['issue-1', 'comment-1'])
     expect(messages[1]!.source).toBe('pr-comment')
-    expect(messages[1]!.self).toBe(true)
   })
 
   it('returns no messages when the repo has no issues or comments', async () => {
@@ -122,15 +121,14 @@ describe('GithubConnector.poll', () => {
     expect(await connector.poll()).toEqual([])
   })
 
-  it('marks an issue authored by the bot as self', async () => {
+  it('skips an issue authored by the bot', async () => {
     const { cli } = recordingCli([
       { stdout: JSON.stringify([issue(1, '标题', 'gh-bot')]), stderr: '', code: 0 },
       { stdout: JSON.stringify([]), stderr: '', code: 0 },
     ])
     const connector = new GithubConnector({ cli, repo: 'o/r', botLogin: 'gh-bot' })
 
-    const messages = await connector.poll()
-    expect(messages[0]!.self).toBe(true)
+    expect(await connector.poll()).toEqual([])
   })
 
   it('throws a retryable failure when the CLI exits non-zero', async () => {

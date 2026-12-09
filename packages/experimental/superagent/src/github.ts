@@ -88,7 +88,8 @@ export class GithubConnector implements SourceConnector, ChannelConnector {
 
   /**
    * Fetch issues and comments newer than the last poll and normalize them.
-   * Issues and comments are deduped by their monotonic number / id.
+   * Issues and comments are deduped by their monotonic number / id; messages
+   * authored by the bot itself are skipped.
    * @returns the fresh messages, in issue-number then comment-id order.
    */
   async poll(): Promise<SourceMessage[]> {
@@ -98,12 +99,14 @@ export class GithubConnector implements SourceConnector, ChannelConnector {
     for (const issue of issues) {
       if (issue.pull_request != null) this.prIssues.add(issue.number)
       if (issue.number <= this.lastIssueNumber) continue
-      messages.push(this.normalizeIssue(issue))
+      const message = this.normalizeIssue(issue)
+      if (!message.self) messages.push(message)
     }
     if (issues.length > 0) this.lastIssueNumber = issues[issues.length - 1]!.number
     for (const comment of comments) {
       if (comment.id <= this.lastCommentId) continue
-      messages.push(this.normalizeComment(comment, issueNumberOf(comment.issue_url)))
+      const message = this.normalizeComment(comment, issueNumberOf(comment.issue_url))
+      if (!message.self) messages.push(message)
     }
     if (comments.length > 0) this.lastCommentId = comments[comments.length - 1]!.id
     return messages
@@ -120,14 +123,14 @@ export class GithubConnector implements SourceConnector, ChannelConnector {
   }
 
   private async fetchIssues(): Promise<GhIssue[]> {
-    const result = await this.cli.run('gh', ['api', `repos/${this.repo}/issues?state=all&per_page=100`, '--format', 'json'])
+    const result = await this.cli.run('gh', ['api', `repos/${this.repo}/issues?state=all&per_page=100`])
     requireSuccess(result)
     const issues = JSON.parse(result.stdout) as GhIssue[]
     return [...issues].sort((a, b) => a.number - b.number)
   }
 
   private async fetchComments(): Promise<GhIssueComment[]> {
-    const result = await this.cli.run('gh', ['api', `repos/${this.repo}/issues/comments?per_page=100`, '--format', 'json'])
+    const result = await this.cli.run('gh', ['api', `repos/${this.repo}/issues/comments?per_page=100`])
     requireSuccess(result)
     const comments = JSON.parse(result.stdout) as GhIssueComment[]
     return [...comments].sort((a, b) => a.id - b.id)
