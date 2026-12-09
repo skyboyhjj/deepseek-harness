@@ -20,7 +20,7 @@ function recordingCli(results: CliResult[]): {
   return { cli, calls }
 }
 
-function listJson(rows: Array<{ id: string; content: string; type: string; sender: string }>): string {
+function listJson(rows: Array<{ id: string; content: string; type: string; sender: string; openBotId?: string }>): string {
   return JSON.stringify({
     ok: true,
     data: {
@@ -30,7 +30,10 @@ function listJson(rows: Array<{ id: string; content: string; type: string; sende
         create_time: '2026-12-08 16:00',
         msg_type: row.type,
         chat_id: 'oc_group',
-        sender: { id: row.sender },
+        sender: {
+          id: row.sender,
+          ...(row.openBotId === undefined ? {} : { open_bot_id: row.openBotId }),
+        },
       })),
     },
   })
@@ -137,6 +140,20 @@ describe('LarkConnector.poll', () => {
     expect(calls).toHaveLength(2)
     expect(calls[0]!.command).toBe('lark-cli')
     expect(calls[0]!.args).toContain('+chat-messages-list')
+  })
+
+  it('skips the bot own messages so replies are not re-ingested', async () => {
+    const { cli } = recordingCli([
+      { stdout: listJson([
+        { id: 'om_1', content: '你好', type: 'text', sender: 'ou_alice' },
+        { id: 'om_2', content: '【概念】第一性原理…', type: 'text', sender: 'cli_app', openBotId: 'ou_bot' },
+      ]), stderr: '', code: 0 },
+    ])
+    const connector = new LarkConnector({ cli, chatId: 'oc_group', botOpenId: 'ou_bot' })
+
+    const messages = await connector.poll()
+
+    expect(messages.map(message => message.text)).toEqual(['你好'])
   })
 
   it('throws a retryable failure when the CLI exits non-zero', async () => {

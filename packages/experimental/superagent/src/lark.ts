@@ -111,7 +111,7 @@ export class LarkConnector implements SourceConnector, ChannelConnector {
     if (rows.length > 0) this.lastSeenId = rows[rows.length - 1]!.message_id
     return fresh
       .map(row => fromLarkCliMessage(row, this.botOpenId, this.addressed))
-      .filter((message): message is SourceMessage => message !== undefined)
+      .filter((message): message is SourceMessage => message !== undefined && !message.self)
   }
 
   /**
