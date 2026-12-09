@@ -94,6 +94,7 @@ describe('SourceAdapter source kind', () => {
       text: 'hi',
       addressed: true,
       occurredAt: 0,
+      destination: 'c',
     }
     const { trigger } = adapter.ingest(message)
     expect(trigger.source).toBe('group-message')

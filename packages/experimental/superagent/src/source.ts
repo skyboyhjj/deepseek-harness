@@ -29,6 +29,8 @@ export interface SourceMessage {
   readonly addressed: boolean
   /** Platform arrival time, epoch milliseconds. */
   readonly occurredAt: number
+  /** The single reply address: a chat id, or `repo#number` for GitHub. */
+  readonly destination: string
   /** The external channel kind; defaults to `group-message`. */
   readonly source?: TriggerSourceKind
 }
@@ -74,6 +76,7 @@ export function fromLarkMessage(message: LarkMessage): SourceMessage {
     text: message.text,
     addressed: message.addressed,
     occurredAt: message.time,
+    destination: message.chat.ref.id,
   }
 }
 
@@ -117,6 +120,7 @@ export function fromGithubIssue(repo: string, issue: GithubIssue): SourceMessage
     text: [issue.title, issue.body].filter((part): part is string => part !== null).join('\n'),
     addressed: true,
     occurredAt: Date.parse(issue.createdAt),
+    destination: `${repo}#${issue.number}`,
     source: 'issue',
   }
 }
@@ -146,6 +150,7 @@ export function fromGithubComment(
     text: comment.body,
     addressed: true,
     occurredAt: Date.parse(comment.createdAt),
+    destination: `${repo}#${issueNumber}`,
     source,
   }
 }

@@ -90,6 +90,7 @@ export function syntheticMessages(spec: SyntheticLoadSpec): SourceMessage[] {
       text: '天气不错',
       addressed: false,
       occurredAt: i,
+      destination: 'oc_group',
     })
   }
   for (let i = 0; i < spec.workRequestCount; i += 1) {
@@ -103,6 +104,7 @@ export function syntheticMessages(spec: SyntheticLoadSpec): SourceMessage[] {
       text: '请帮我整理会议纪要，输出成 Markdown',
       addressed: true,
       occurredAt: spec.noiseCount + i,
+      destination: 'oc_group',
     })
   }
   for (let i = 0; i < spec.followUpCount; i += 1) {
@@ -116,6 +118,7 @@ export function syntheticMessages(spec: SyntheticLoadSpec): SourceMessage[] {
       text: '继续，把结论也加上',
       addressed: true,
       occurredAt: spec.noiseCount + spec.workRequestCount + i,
+      destination: 'oc_group',
     })
   }
   for (let i = 0; i < spec.outOfScopeCount; i += 1) {
@@ -129,6 +132,7 @@ export function syntheticMessages(spec: SyntheticLoadSpec): SourceMessage[] {
       text: '请帮我重新设计官网首页',
       addressed: true,
       occurredAt: spec.noiseCount + spec.workRequestCount + spec.followUpCount + i,
+      destination: 'oc_group',
     })
   }
   return messages

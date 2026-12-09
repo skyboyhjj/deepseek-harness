@@ -95,6 +95,22 @@ describe('fromLarkCliMessage', () => {
     }, 'ou_bot', true)
     expect(system).toBeUndefined()
   })
+
+  it('marks the bot itself as self via its open_bot_id when the sender id is the app id', () => {
+    const self = fromLarkCliMessage({
+      message_id: 'om_6', content: 'hi', create_time: '2026-12-08 16:05', msg_type: 'text', chat_id: 'oc_group',
+      sender: { id: 'cli_app', open_bot_id: 'ou_bot' },
+    }, 'ou_bot', true)
+    expect(self!.self).toBe(true)
+  })
+
+  it('maps a quoted reply (reply_to) onto the replied message thread', () => {
+    const message = fromLarkCliMessage({
+      message_id: 'om_7', content: '带我从第一课开始', create_time: '2026-12-08 16:06', msg_type: 'text', chat_id: 'oc_group', reply_to: 'om_3',
+      sender: { id: 'ou_alice' },
+    }, 'ou_bot', true)
+    expect(message!.threadId).toBe('om_3')
+  })
 })
 
 describe('LarkConnector.poll', () => {

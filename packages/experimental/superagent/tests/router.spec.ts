@@ -23,6 +23,7 @@ function message(overrides: Partial<SourceMessage> = {}): SourceMessage {
     text: '请帮我整理会议纪要，输出成 Markdown',
     addressed: true,
     occurredAt: 1,
+    destination: 'oc_group',
     ...overrides,
   }
 }
@@ -53,6 +54,7 @@ describe('fromLarkMessage', () => {
       text: 'hi',
       addressed: false,
       occurredAt: 42,
+      destination: 'oc_group',
     })
   })
 
@@ -116,6 +118,7 @@ describe('assess and decide', () => {
       hasNoUndecidedTradeoff: true,
     })
     expect(assess('请帮我看看这个报错').hasGoalState).toBe(false)
+    expect(assess('第一性原理是怎么回事').hasGoalState).toBe(true)
     expect(assess('用 A 还是 B？').hasNoUndecidedTradeoff).toBe(false)
   })
 

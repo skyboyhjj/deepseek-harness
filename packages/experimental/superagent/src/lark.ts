@@ -19,7 +19,9 @@ export interface LarkCliMessage {
   readonly msg_type: string
   readonly chat_id: string
   readonly thread_id?: string
-  readonly sender: { readonly id: string }
+  /** The message this one quotes; present on in-stream replies. */
+  readonly reply_to?: string
+  readonly sender: { readonly id: string; readonly open_bot_id?: string }
 }
 
 /** The JSON envelope `+chat-messages-list` writes to stdout. */
@@ -57,16 +59,18 @@ export function fromLarkCliMessage(
 ): SourceMessage | undefined {
   const senderId = message.sender.id
   if (message.msg_type === 'system' || senderId === '') return undefined
+  const threadId = message.thread_id ?? message.reply_to
   return {
     messageId: message.message_id,
     senderId,
-    self: botOpenId !== undefined && senderId === botOpenId,
+    self: botOpenId !== undefined && (senderId === botOpenId || message.sender.open_bot_id === botOpenId),
     chatId: message.chat_id,
     direct: false,
-    ...(message.thread_id === undefined || message.thread_id === '' ? {} : { threadId: message.thread_id }),
+    ...(threadId === undefined || threadId === '' ? {} : { threadId }),
     text: message.content,
     addressed,
     occurredAt: Date.parse(message.create_time),
+    destination: message.chat_id,
     source: 'group-message',
   }
 }

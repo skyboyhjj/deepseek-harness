@@ -17,6 +17,7 @@ import type {
   PrepareWorkdirPayload,
   ReplyChannelPayload,
   SuperagentSnapshot,
+  ThreadId,
   WakeExecutorPayload,
 } from './types.ts'
 
@@ -39,6 +40,7 @@ export class SuperagentHarness {
   private workdir!: Workdir
   private pool!: WorkerPool
   private channel!: Channel
+  private destinations!: Map<ThreadId, string>
 
   constructor(options: SuperagentHarnessOptions = {}) {
     this.wire(new SuperagentEngine(options.engine), options)
@@ -56,6 +58,7 @@ export class SuperagentHarness {
   static restore(snapshot: SuperagentSnapshot, options: SuperagentHarnessOptions = {}): SuperagentHarness {
     const harness = Object.create(SuperagentHarness.prototype) as SuperagentHarness
     harness.wire(SuperagentEngine.restore(snapshot, options.engine), options)
+    harness.rebuildDestinations(snapshot)
     return harness
   }
 
@@ -66,11 +69,24 @@ export class SuperagentHarness {
     this.session = engine.forMainSession()
     this.workdir = options.workdir ?? new MemoryWorkdir()
     this.channel = options.channel ?? new Channel()
+    this.destinations = new Map()
     this.pool = new WorkerPool(engine.forWorker(), this.workdir, {
       ...(options.worker === undefined ? {} : { worker: options.worker }),
       ...(options.maxConcurrent === undefined ? {} : { maxConcurrent: options.maxConcurrent }),
       ...(options.reservedWakeSlots === undefined ? {} : { reservedWakeSlots: options.reservedWakeSlots }),
     })
+  }
+
+  /**
+   * Rebuild the thread-to-destination map from a restored snapshot's archived
+   * trigger payloads. Every trigger payload is a {@link SourceMessage} carrying
+   * its destination, so the map is reconstructed without re-ingesting.
+   * @param snapshot - the snapshot whose triggers supply the destinations.
+   */
+  private rebuildDestinations(snapshot: SuperagentSnapshot): void {
+    for (const trigger of snapshot.triggers) {
+      this.destinations.set(trigger.threadId, (trigger.payload as SourceMessage).destination)
+    }
   }
 
   /**
@@ -81,6 +97,7 @@ export class SuperagentHarness {
    */
   handleMessage(message: SourceMessage): RouteOutcome {
     const outcome = this.router.route(message)
+    this.destinations.set(outcome.thread.id, message.destination)
     if (outcome.kind === 'routed' && outcome.ticket !== undefined) {
       this.session.dispatchAssignment(outcome.ticket.id, message.text)
     }
@@ -114,7 +131,10 @@ export class SuperagentHarness {
         const { reportId } = effect.payload as ReplyChannelPayload
         const report = this.engine.report(reportId)
         const ticket = this.engine.ticket(report.ticketId)
-        this.channel.deliver({ destination: String(ticket.threadId), report })
+        this.channel.deliver({
+          destination: this.destinations.get(ticket.threadId)!,
+          report,
+        })
         return
       }
     }

@@ -10,6 +10,7 @@ function message(partial: Partial<SourceMessage> & Pick<SourceMessage, 'messageI
     direct: false,
     addressed: true,
     occurredAt: 0,
+    destination: 'oc_group',
     ...partial,
   }
 }

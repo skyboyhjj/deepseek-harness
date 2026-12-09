@@ -38,6 +38,7 @@ function groupMessage(overrides: Partial<SourceMessage> = {}): SourceMessage {
     text: '请帮我整理会议纪要，输出成 Markdown',
     addressed: true,
     occurredAt: 1,
+    destination: 'oc_group',
     ...overrides,
   }
 }
@@ -252,7 +253,7 @@ describe('SuperagentHarness end-to-end', () => {
 
     const replies = harness.replies
     expect(replies).toHaveLength(1)
-    expect(replies[0]!.destination).toBe(String(outcome.ticket!.threadId))
+    expect(replies[0]!.destination).toBe('oc_group')
     expect(replies[0]!.summary).toContain('已完成')
     expect(replies[0]!.ticketId).toBe(outcome.ticket!.id)
   })
