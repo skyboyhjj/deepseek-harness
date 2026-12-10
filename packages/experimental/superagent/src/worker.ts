@@ -44,6 +44,22 @@ export class StubWorker implements Worker {
   }
 }
 
+/** Runs a primary worker, falling back to a fallback when it fails. */
+export class FallbackWorker implements Worker {
+  constructor(
+    private readonly primary: Worker,
+    private readonly fallback: Worker,
+  ) {}
+
+  async run(input: WorkerInput): Promise<WorkerResult> {
+    try {
+      return await this.primary.run(input)
+    } catch {
+      return this.fallback.run(input)
+    }
+  }
+}
+
 /** Concurrency limits and the executor injected into a pool. */
 export interface WorkerPoolOptions {
   /** Maximum concurrently running normal dispatch rounds. */
