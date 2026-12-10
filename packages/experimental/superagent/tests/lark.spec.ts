@@ -161,6 +161,32 @@ describe('LarkConnector.poll', () => {
     const connector = new LarkConnector({ cli, chatId: 'oc_group' })
     await expect(connector.poll()).rejects.toThrow(RetryableError)
   })
+
+  it('resumes from an injected cursor, skipping already-seen messages', async () => {
+    const { cli } = recordingCli([
+      { stdout: listJson([
+        { id: 'om_1', content: '你好', type: 'text', sender: 'ou_alice' },
+        { id: 'om_2', content: '第一性原理是怎么一回事', type: 'text', sender: 'ou_alice' },
+      ]), stderr: '', code: 0 },
+    ])
+    const connector = new LarkConnector({ cli, chatId: 'oc_group', cursor: { larkLastSeenId: 'om_1' } })
+
+    const messages = await connector.poll()
+    expect(messages.map(message => message.text)).toEqual(['第一性原理是怎么一回事'])
+  })
+
+  it('reports an empty cursor before the first poll and the last seen id after', async () => {
+    const { cli } = recordingCli([
+      { stdout: listJson([
+        { id: 'om_1', content: '你好', type: 'text', sender: 'ou_alice' },
+      ]), stderr: '', code: 0 },
+    ])
+    const connector = new LarkConnector({ cli, chatId: 'oc_group' })
+
+    expect(connector.getCursor()).toEqual({})
+    await connector.poll()
+    expect(connector.getCursor()).toEqual({ larkLastSeenId: 'om_1' })
+  })
 })
 
 describe('LarkConnector.send', () => {

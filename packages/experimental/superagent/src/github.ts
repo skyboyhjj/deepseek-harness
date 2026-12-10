@@ -8,6 +8,7 @@
 import { FatalError } from './errors.ts'
 import { requireSuccess } from './connector.ts'
 import type { ChannelConnector, CliRunner, SourceConnector } from './connector.ts'
+import type { ChannelCursors } from './checkpoint.ts'
 import { fromGithubComment, fromGithubIssue } from './source.ts'
 import type { SourceMessage } from './source.ts'
 import type { Reply } from './types.ts'
@@ -39,6 +40,8 @@ export interface GithubConnectorOptions {
   readonly repo: string
   /** The agent's GitHub login; its own issues and comments are marked self. */
   readonly botLogin?: string
+  /** Poll position to resume from; absent starts from zero. */
+  readonly cursor?: ChannelCursors
 }
 
 /**
@@ -76,14 +79,21 @@ export class GithubConnector implements SourceConnector, ChannelConnector {
   private readonly cli: CliRunner
   private readonly repo: string
   private readonly botLogin: string | undefined
-  private lastIssueNumber = 0
-  private lastCommentId = 0
+  private lastIssueNumber: number
+  private lastCommentId: number
   private readonly prIssues = new Set<number>()
 
   constructor(options: GithubConnectorOptions) {
     this.cli = options.cli
     this.repo = options.repo
     this.botLogin = options.botLogin
+    this.lastIssueNumber = options.cursor?.githubLastIssueNumber ?? 0
+    this.lastCommentId = options.cursor?.githubLastCommentId ?? 0
+  }
+
+  /** @returns The current poll position, for a durable checkpoint. */
+  getCursor(): ChannelCursors {
+    return { githubLastIssueNumber: this.lastIssueNumber, githubLastCommentId: this.lastCommentId }
   }
 
   /**

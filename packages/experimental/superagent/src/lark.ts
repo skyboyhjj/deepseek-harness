@@ -8,6 +8,7 @@
 
 import { requireSuccess } from './connector.ts'
 import type { ChannelConnector, CliRunner, SourceConnector } from './connector.ts'
+import type { ChannelCursors } from './checkpoint.ts'
 import type { Reply } from './types.ts'
 import type { SourceMessage } from './source.ts'
 
@@ -41,6 +42,8 @@ export interface LarkConnectorOptions {
   readonly identity?: 'bot' | 'user'
   /** Treat non-self group messages as addressed to the bot; defaults to `true`. */
   readonly addressed?: boolean
+  /** Poll position to resume from; absent starts from the earliest message. */
+  readonly cursor?: ChannelCursors
 }
 
 /**
@@ -90,6 +93,12 @@ export class LarkConnector implements SourceConnector, ChannelConnector {
     this.botOpenId = options.botOpenId
     this.identity = options.identity ?? 'bot'
     this.addressed = options.addressed ?? true
+    this.lastSeenId = options.cursor?.larkLastSeenId
+  }
+
+  /** @returns The current poll position, for a durable checkpoint. */
+  getCursor(): ChannelCursors {
+    return { ...(this.lastSeenId === undefined ? {} : { larkLastSeenId: this.lastSeenId }) }
   }
 
   /**

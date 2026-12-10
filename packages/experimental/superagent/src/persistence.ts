@@ -48,7 +48,18 @@ export function deserializeSnapshot(json: string): SuperagentSnapshot {
   } catch (error: unknown) {
     throw invalidSnapshot(`malformed JSON: ${String(error)}`)
   }
-  const snapshot = assertSnapshot(parsed)
+  return parseSnapshot(parsed)
+}
+
+/**
+ * Validate an already-decoded snapshot value and re-derive `pendingOutbox`.
+ * Exposed for a nested durable envelope (a checkpoint) that has already parsed
+ * the JSON once.
+ * @param value - the decoded snapshot value.
+ * @returns the validated snapshot.
+ */
+export function parseSnapshot(value: unknown): SuperagentSnapshot {
+  const snapshot = assertSnapshot(value)
   return { ...snapshot, pendingOutbox: snapshot.outbox.filter(entry => entry.status === 'pending') }
 }
 

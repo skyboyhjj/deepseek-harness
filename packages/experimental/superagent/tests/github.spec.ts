@@ -136,6 +136,29 @@ describe('GithubConnector.poll', () => {
     const connector = new GithubConnector({ cli, repo: 'o/r' })
     await expect(connector.poll()).rejects.toThrow(RetryableError)
   })
+
+  it('resumes from an injected cursor, skipping already-seen issues and comments', async () => {
+    const { cli } = recordingCli([
+      { stdout: JSON.stringify([issue(3, '第三课', 'carol')]), stderr: '', code: 0 },
+      { stdout: JSON.stringify([comment(102, 3, '继续', 'carol')]), stderr: '', code: 0 },
+    ])
+    const connector = new GithubConnector({ cli, repo: 'o/r', cursor: { githubLastIssueNumber: 2, githubLastCommentId: 101 } })
+
+    const messages = await connector.poll()
+    expect(messages.map(message => message.messageId)).toEqual(['issue-3', 'comment-102'])
+  })
+
+  it('reports zero cursors before the first poll and the last ids after', async () => {
+    const { cli } = recordingCli([
+      { stdout: JSON.stringify([issue(2, '第二课', 'bob')]), stderr: '', code: 0 },
+      { stdout: JSON.stringify([comment(101, 2, '继续', 'bob')]), stderr: '', code: 0 },
+    ])
+    const connector = new GithubConnector({ cli, repo: 'o/r' })
+
+    expect(connector.getCursor()).toEqual({ githubLastIssueNumber: 0, githubLastCommentId: 0 })
+    await connector.poll()
+    expect(connector.getCursor()).toEqual({ githubLastIssueNumber: 2, githubLastCommentId: 101 })
+  })
 })
 
 describe('GithubConnector.send', () => {
