@@ -209,3 +209,13 @@ describe('LarkConnector.send', () => {
     await expect(connector.send(reply('oc_group', 'x'))).rejects.toThrow(RetryableError)
   })
 })
+
+describe('LarkConnector.owns', () => {
+  it('owns its chat id and rejects other destinations', () => {
+    const { cli } = recordingCli([])
+    const connector = new LarkConnector({ cli, chatId: 'oc_group' })
+
+    expect(connector.owns('oc_group')).toBe(true)
+    expect(connector.owns('oc_other')).toBe(false)
+  })
+})

@@ -101,6 +101,11 @@ export class LarkConnector implements SourceConnector, ChannelConnector {
     return { ...(this.lastSeenId === undefined ? {} : { larkLastSeenId: this.lastSeenId }) }
   }
 
+  /** Whether this connector owns the reply destination (its chat id). */
+  owns(destination: string): boolean {
+    return destination === this.chatId
+  }
+
   /**
    * Fetch messages since the last poll and normalize them. Rows up to the
    * previously seen message id are skipped, so each message is returned once.

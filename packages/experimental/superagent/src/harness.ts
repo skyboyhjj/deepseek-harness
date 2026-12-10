@@ -15,6 +15,7 @@ import { MemoryWorkdir, type Workdir } from './workdir.ts'
 import type {
   OutboxEffect,
   PrepareWorkdirPayload,
+  Reply,
   ReplyChannelPayload,
   SuperagentSnapshot,
   ThreadId,
@@ -30,6 +31,8 @@ export interface SuperagentHarnessOptions {
   readonly channel?: Channel
   readonly maxConcurrent?: number
   readonly reservedWakeSlots?: number
+  /** Optional outbound reply delivery; forwards replies beyond the in-memory sink. */
+  readonly deliver?: (reply: Reply) => void | Promise<void>
 }
 
 /** Wires the router, executor pool, and reply channel over one engine. */
@@ -40,6 +43,7 @@ export class SuperagentHarness {
   private workdir!: Workdir
   private pool!: WorkerPool
   private channel!: Channel
+  private deliver!: ((reply: Reply) => void | Promise<void>) | undefined
   private destinations!: Map<ThreadId, string>
 
   constructor(options: SuperagentHarnessOptions = {}) {
@@ -69,6 +73,7 @@ export class SuperagentHarness {
     this.session = engine.forMainSession()
     this.workdir = options.workdir ?? new MemoryWorkdir()
     this.channel = options.channel ?? new Channel()
+    this.deliver = options.deliver
     this.destinations = new Map()
     this.pool = new WorkerPool(engine.forWorker(), this.workdir, {
       ...(options.worker === undefined ? {} : { worker: options.worker }),
@@ -131,10 +136,11 @@ export class SuperagentHarness {
         const { reportId } = effect.payload as ReplyChannelPayload
         const report = this.engine.report(reportId)
         const ticket = this.engine.ticket(report.ticketId)
-        this.channel.deliver({
+        const reply = this.channel.deliver({
           destination: this.destinations.get(ticket.threadId)!,
           report,
         })
+        if (this.deliver !== undefined) await this.deliver(reply)
         return
       }
     }

@@ -96,6 +96,13 @@ export class GithubConnector implements SourceConnector, ChannelConnector {
     return { githubLastIssueNumber: this.lastIssueNumber, githubLastCommentId: this.lastCommentId }
   }
 
+  /** Whether this connector owns the reply destination (its `repo#number`). */
+  owns(destination: string): boolean {
+    const index = destination.lastIndexOf('#')
+    if (index <= 0 || index === destination.length - 1) return false
+    return destination.slice(0, index) === this.repo
+  }
+
   /**
    * Fetch issues and comments newer than the last poll and normalize them.
    * Issues and comments are deduped by their monotonic number / id; messages

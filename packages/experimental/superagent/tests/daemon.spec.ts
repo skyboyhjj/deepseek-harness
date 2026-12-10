@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Server } from 'node:http'
 import {
   bootDaemon,
+  createResidentPanel,
   Daemon,
   MemoryCheckpointStore,
   SuperagentHarness,
@@ -9,6 +11,15 @@ import {
   type DaemonSource,
   type SourceMessage,
 } from '../src/index.ts'
+
+const servers: Server[] = []
+
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('expected a tcp address')
+  return `http://127.0.0.1:${address.port}`
+}
 
 function groupMessage(): SourceMessage {
   return {
@@ -24,15 +35,25 @@ function groupMessage(): SourceMessage {
   }
 }
 
-function fakeSource(messages: SourceMessage[], cursor: ChannelCursors = {}): DaemonSource {
+function fakeSource(
+  messages: SourceMessage[],
+  cursor: ChannelCursors = {},
+  overrides: Partial<DaemonSource> = {},
+): DaemonSource {
   return {
     poll: async () => messages,
     getCursor: () => cursor,
+    owns: () => true,
+    send: async () => {},
+    ...overrides,
   }
 }
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
+  await Promise.all(servers.splice(0).map(server => (
+    new Promise<void>((resolve, reject) => server.close(error => { if (error !== undefined) reject(error); else resolve() }))
+  )))
 })
 
 describe('Daemon.checkpoint', () => {
@@ -182,5 +203,68 @@ describe('bootDaemon', () => {
     expect((await second.runOnce()).messages).toBe(0)
     expect(received[1]).toMatchObject({ larkLastSeenId: 'om_2' })
     expect(second.checkpoint().snapshot.tickets).toHaveLength(2)
+  })
+})
+
+describe('bootDaemon reply delivery', () => {
+  it('forwards each reply to the source that owns its destination', async () => {
+    const store = new MemoryCheckpointStore()
+    const sent: string[] = []
+    const source = fakeSource([groupMessage()], {}, {
+      owns: () => true,
+      send: async reply => { sent.push(reply.summary) },
+    })
+    const daemon = bootDaemon({ store, sources: [() => source] })
+
+    await daemon.runOnce()
+
+    expect(sent).toHaveLength(1)
+  })
+
+  it('dead-letters a reply when no source owns its destination', async () => {
+    const store = new MemoryCheckpointStore()
+    const source = fakeSource([groupMessage()], {}, {
+      owns: () => false,
+      send: async () => {},
+    })
+    const daemon = bootDaemon({ store, sources: [() => source] })
+
+    const round = await daemon.runOnce()
+
+    expect(round.dead).toBe(1)
+  })
+})
+
+describe('createResidentPanel', () => {
+  it('boots with defaults when optional wiring is absent', async () => {
+    const resident = createResidentPanel({
+      store: new MemoryCheckpointStore(),
+      sources: [cursors => fakeSource([], { larkLastSeenId: 'om_1' })],
+    })
+
+    servers.push(resident.panelServer)
+    const url = await listen(resident.panelServer)
+    const html = await (await fetch(url)).text()
+    expect(html).toContain('进行中：0')
+    expect(html).not.toContain('http-equiv="refresh"')
+  })
+
+  it('serves the live daemon snapshot through the panel', async () => {
+    const resident = createResidentPanel({
+      store: new MemoryCheckpointStore(),
+      harness: {},
+      sources: [cursors => fakeSource([groupMessage()], { larkLastSeenId: 'om_1' })],
+      intervalMs: 0,
+      sleep: async () => {},
+      panel: {},
+      refreshSeconds: 5,
+    })
+
+    expect((await resident.daemon.runOnce()).messages).toBe(1)
+    servers.push(resident.panelServer)
+    const url = await listen(resident.panelServer)
+    const html = await (await fetch(url)).text()
+    expect(html).toContain('进行中：1')
+    expect(html).toContain('<meta http-equiv="refresh" content="5">')
   })
 })

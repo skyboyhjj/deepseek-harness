@@ -182,3 +182,16 @@ describe('GithubConnector.send', () => {
     await expect(connector.send(reply('o/r#42', 'x'))).rejects.toThrow(RetryableError)
   })
 })
+
+describe('GithubConnector.owns', () => {
+  it('owns its repo#number and rejects other destinations', () => {
+    const { cli } = recordingCli([])
+    const connector = new GithubConnector({ cli, repo: 'o/r' })
+
+    expect(connector.owns('o/r#3')).toBe(true)
+    expect(connector.owns('other/r#3')).toBe(false)
+    expect(connector.owns('o/r')).toBe(false)
+    expect(connector.owns('')).toBe(false)
+    expect(connector.owns('o/r#')).toBe(false)
+  })
+})
