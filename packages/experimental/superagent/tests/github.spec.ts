@@ -3,6 +3,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import {
   FatalError,
   GithubConnector,
+  isBotActor,
   issueNumberOf,
   parseIssueDestination,
   RetryableError,
@@ -27,22 +28,22 @@ function recordingCli(results: CliResult[]): {
   return { cli, calls }
 }
 
-function issue(number: number, title: string, login: string, isPr = false): GhIssue {
+function issue(number: number, title: string, login: string, isPr = false, type?: string): GhIssue {
   return {
     number,
     title,
     body: `${title} 的正文`,
-    user: { login },
+    user: { login, ...(type === undefined ? {} : { type }) },
     created_at: '2026-12-08T10:00:00Z',
     ...(isPr ? { pull_request: { url: 'https://api.github.com/repos/o/r/pulls/1' } } : {}),
   }
 }
 
-function comment(id: number, issueNumber: number, body: string, login: string): GhIssueComment {
+function comment(id: number, issueNumber: number, body: string, login: string, type?: string): GhIssueComment {
   return {
     id,
     body,
-    user: { login },
+    user: { login, ...(type === undefined ? {} : { type }) },
     created_at: '2026-12-08T10:05:00Z',
     issue_url: `https://api.github.com/repos/o/r/issues/${issueNumber}`,
   }
@@ -78,6 +79,15 @@ describe('parseIssueDestination', () => {
     expect(() => parseIssueDestination('o/r')).toThrow(FatalError)
     expect(() => parseIssueDestination('o/r#')).toThrow(FatalError)
     expect(() => parseIssueDestination('o/r#x')).toThrow(FatalError)
+  })
+})
+
+describe('isBotActor', () => {
+  it('identifies the configured login and GitHub App authors', () => {
+    expect(isBotActor({ login: 'gh-bot' }, 'gh-bot')).toBe(true)
+    expect(isBotActor({ login: 'alice' }, 'gh-bot')).toBe(false)
+    expect(isBotActor({ login: 'alice', type: 'Bot' }, undefined)).toBe(true)
+    expect(isBotActor({ login: 'alice', type: 'User' }, undefined)).toBe(false)
   })
 })
 
@@ -127,6 +137,16 @@ describe('GithubConnector.poll', () => {
       { stdout: JSON.stringify([]), stderr: '', code: 0 },
     ])
     const connector = new GithubConnector({ cli, repo: 'o/r', botLogin: 'gh-bot' })
+
+    expect(await connector.poll()).toEqual([])
+  })
+
+  it('skips GitHub App authors (type: Bot) when no bot login is set', async () => {
+    const { cli } = recordingCli([
+      { stdout: JSON.stringify([issue(1, '标题', 'gh-app', false, 'Bot')]), stderr: '', code: 0 },
+      { stdout: JSON.stringify([comment(1, 1, 'bot 回执', 'gh-app', 'Bot')]), stderr: '', code: 0 },
+    ])
+    const connector = new GithubConnector({ cli, repo: 'o/r' })
 
     expect(await connector.poll()).toEqual([])
   })

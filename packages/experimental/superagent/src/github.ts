@@ -18,7 +18,7 @@ export interface GhIssue {
   readonly number: number
   readonly title: string
   readonly body: string | null
-  readonly user: { readonly login: string }
+  readonly user: { readonly login: string; readonly type?: string }
   readonly created_at: string
   /** Present (non-null) only for pull requests, which GH lists as issues. */
   readonly pull_request?: { readonly url: string } | null
@@ -28,7 +28,7 @@ export interface GhIssue {
 export interface GhIssueComment {
   readonly id: number
   readonly body: string
-  readonly user: { readonly login: string }
+  readonly user: { readonly login: string; readonly type?: string }
   readonly created_at: string
   readonly issue_url: string
 }
@@ -72,6 +72,17 @@ export function parseIssueDestination(destination: string): { repo: string; numb
     throw new FatalError(`malformed GitHub reply destination: ${destination}`)
   }
   return { repo: destination.slice(0, index), number }
+}
+
+/**
+ * Whether an issue/comment author is the agent itself: either the configured
+ * login matches, or the author is a GitHub App installation (`type: 'Bot'`).
+ * @param user - the author facts from the GitHub API.
+ * @param botLogin - the agent's login, when deployed under a distinct account.
+ * @returns true when the author is the agent.
+ */
+export function isBotActor(user: { readonly login: string; readonly type?: string }, botLogin: string | undefined): boolean {
+  return (botLogin !== undefined && user.login === botLogin) || user.type === 'Bot'
 }
 
 /** Poll one GitHub repo and post comments back to its issues. */
@@ -161,9 +172,7 @@ export class GithubConnector implements SourceConnector, ChannelConnector {
       user: { login: issue.user.login },
       createdAt: issue.created_at,
     })
-    return this.botLogin !== undefined && issue.user.login === this.botLogin
-      ? { ...message, self: true }
-      : message
+    return isBotActor(issue.user, this.botLogin) ? { ...message, self: true } : message
   }
 
   private normalizeComment(comment: GhIssueComment, issueNumber: number): SourceMessage {
@@ -174,8 +183,6 @@ export class GithubConnector implements SourceConnector, ChannelConnector {
       user: { login: comment.user.login },
       createdAt: comment.created_at,
     }, source)
-    return this.botLogin !== undefined && comment.user.login === this.botLogin
-      ? { ...message, self: true }
-      : message
+    return isBotActor(comment.user, this.botLogin) ? { ...message, self: true } : message
   }
 }
