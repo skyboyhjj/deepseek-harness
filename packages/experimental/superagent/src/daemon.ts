@@ -8,7 +8,7 @@
 
 import type { ChannelCursors, Checkpoint, CheckpointStore } from './checkpoint.ts'
 import type { SourceConnector } from './connector.ts'
-import type { SuperagentHarness } from './harness.ts'
+import { SuperagentHarness, type SuperagentHarnessOptions } from './harness.ts'
 import type { SourceMessage } from './source.ts'
 
 /** One polled channel: feeds messages into the harness and exposes its cursor. */
@@ -95,4 +95,44 @@ export class Daemon {
       ...this.sources.reduce<ChannelCursors>((cursors, source) => ({ ...cursors, ...source.getCursor() }), {}),
     }
   }
+}
+
+/** Build one source from the checkpoint cursors. */
+export type SourceFactory = (cursors: ChannelCursors) => DaemonSource
+
+/** Deployment-varying wiring for a boot-from-checkpoint. */
+export interface BootOptions {
+  readonly store: CheckpointStore
+  /** Harness wiring, reused for a fresh harness or a restored one. */
+  readonly harness?: SuperagentHarnessOptions
+  /** Build each source from the checkpoint cursors. */
+  readonly sources: readonly SourceFactory[]
+  /** Delay between rounds; defaults to 1000ms. */
+  readonly intervalMs?: number
+  /** Pause implementation; defaults to a real timer. */
+  readonly sleep?: SleepFn
+}
+
+/**
+ * Boot a daemon from the store, restoring the harness and every source cursor.
+ * An empty store boots a fresh harness and hands each source an empty cursor;
+ * a stored checkpoint restores its snapshot and cursors so the loop resumes
+ * without re-reading channel history.
+ * @param options - store, harness wiring, and source factories.
+ * @returns A daemon ready to {@link Daemon.runOnce} or {@link Daemon.start}.
+ */
+export function bootDaemon(options: BootOptions): Daemon {
+  const checkpoint = options.store.load()
+  const cursors: ChannelCursors = checkpoint ?? {}
+  const harness = checkpoint === undefined
+    ? new SuperagentHarness(options.harness)
+    : SuperagentHarness.restore(checkpoint.snapshot, options.harness)
+  const sources = options.sources.map(factory => factory(cursors))
+  return new Daemon({
+    harness,
+    sources,
+    store: options.store,
+    ...(options.intervalMs === undefined ? {} : { intervalMs: options.intervalMs }),
+    ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+  })
 }

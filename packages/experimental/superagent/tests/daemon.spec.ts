@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  bootDaemon,
   Daemon,
   MemoryCheckpointStore,
   SuperagentHarness,
@@ -134,5 +135,52 @@ describe('sleep', () => {
     await vi.advanceTimersByTimeAsync(10)
     await promise
     expect(done).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('bootDaemon', () => {
+  it('boots fresh with an empty cursor when the store has no checkpoint', () => {
+    const store = new MemoryCheckpointStore()
+    const received: ChannelCursors[] = []
+    const daemon = bootDaemon({
+      store,
+      sources: [cursors => { received.push(cursors); return fakeSource([]) }],
+    })
+
+    expect(daemon.checkpoint().snapshot.tickets).toHaveLength(0)
+    expect(received).toEqual([{}])
+  })
+
+  it('restores harness state and cursors, skipping already-read messages', async () => {
+    const store = new MemoryCheckpointStore()
+    const received: ChannelCursors[] = []
+    const messages = [groupMessage(), { ...groupMessage(), messageId: 'om_2' }]
+
+    const factory = (cursors: ChannelCursors): DaemonSource => {
+      const lastSeenId = cursors.larkLastSeenId
+      const fresh = lastSeenId === undefined
+        ? messages
+        : messages.filter(message => message.messageId > lastSeenId)
+      const seen = fresh.length > 0 ? fresh[fresh.length - 1]!.messageId : lastSeenId
+      return {
+        poll: async () => fresh,
+        getCursor: () => (seen === undefined ? {} : { larkLastSeenId: seen }),
+      }
+    }
+    const boot = () => bootDaemon({
+      store,
+      sources: [cursors => { received.push(cursors); return factory(cursors) }],
+      intervalMs: 0,
+      sleep: async () => {},
+    })
+
+    const first = boot()
+    expect((await first.runOnce()).messages).toBe(2)
+    expect(received[0]).toEqual({})
+
+    const second = boot()
+    expect((await second.runOnce()).messages).toBe(0)
+    expect(received[1]).toMatchObject({ larkLastSeenId: 'om_2' })
+    expect(second.checkpoint().snapshot.tickets).toHaveLength(2)
   })
 })
