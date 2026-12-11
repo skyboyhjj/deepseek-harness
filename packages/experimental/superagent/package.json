@@ -11,6 +11,11 @@
     "directory": "packages/experimental/superagent"
   },
   "type": "module",
+  "scripts": {
+    "redteam": "vitest run -c tests/redteam/vitest.config.ts",
+    "redteam:watch": "vitest -c tests/redteam/vitest.config.ts",
+    "redteam:probe": "node tests/redteam/scripts/link-dsh.mjs"
+  },
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "exports": {

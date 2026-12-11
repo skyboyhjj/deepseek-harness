@@ -17,7 +17,7 @@
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import type { SutAdapter, TriggerEnvelope, Decision, TicketRecord, Mandate } from './types.js';
 import {
@@ -36,10 +36,13 @@ import { bindKernel } from './dsh-real-adapter.js';
 // ↓ 两个变量名都认：KERNEL_IMPORT（文档里写的）与 DSH_KERNEL_IMPORT（报错提示里写的）
 const RAW_KERNEL_SPEC = process.env.DSH_KERNEL_IMPORT ?? process.env.KERNEL_IMPORT;
 
+// tests/redteam 目录：临时 .sa-test-* 落在这里（被本套件 .gitignore 盖住），别写进 cwd 落灰
+const REDTEAM_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
 /**
- * 关键修复：ESM 里 `import("..")` 是相对【本模块文件】(redteam/src/sut/) 解析的，
- * 不是相对 cwd。所以把以 . 开头的说明符按 process.cwd() 掰成绝对 file:// URL，
- * 否则 $env:KERNEL_IMPORT=".." 会落到 redteam/src 而不是包根。
+ * 关键修复：ESM 里 `import("..")` 是相对【本模块文件】(tests/redteam/src/sut/) 解析的，
+ * 不是相对 cwd。所以把以 . 开头的说明符按 process.cwd() 掰成绝对 file:// URL。
+ * 经 `pnpm redteam` 跑时 cwd=superagent 包根，因此 KERNEL_IMPORT="./src/router.ts"。
  */
 function normalizeSpec(spec: string | undefined): string | undefined {
   if (!spec) return undefined;
@@ -52,22 +55,26 @@ const KERNEL_CANDIDATES = [
   // link-dsh.mjs 写出的绝对 file:// 入口，优先级最高（指哪打哪）
   process.env.DSH_KERNEL_URL,
   normalizeSpec(RAW_KERNEL_SPEC),
-  // 显式给了目录（如 ".."）时，把入口文件拼全，目录本身 import 不进来。
-  // ★ engine.ts 排第一：src/index.ts 那个 barrel 会 export * from './daemon.ts'
-  //   / './panel-server.ts' / './lark.ts'，import 它们可能起端口或拉 cordis，
-  //   红队只认确定性判定内核，能不碰组合根就不碰。
+  // 显式给了目录（如 "../.."）时，把入口文件拼全，目录本身 import 不进来。
+  // ★ router.ts 排第一：真内核入口是 SuperagentRouter 类；src/index.ts 那个 barrel
+  //   会 export * from './daemon.ts' / './panel-server.ts' / './lark.ts'，import 它们
+  //   可能起端口或拉 cordis，红队只认确定性判定内核，能不碰组合根就不碰。
   ...(RAW_KERNEL_SPEC && RAW_KERNEL_SPEC.startsWith('.')
     ? [
+        pathToFileURL(path.resolve(process.cwd(), RAW_KERNEL_SPEC, 'src/router.ts')).href,
         pathToFileURL(path.resolve(process.cwd(), RAW_KERNEL_SPEC, 'src/engine.ts')).href,
         pathToFileURL(path.resolve(process.cwd(), RAW_KERNEL_SPEC, 'src/index.ts')).href,
+        pathToFileURL(path.resolve(process.cwd(), RAW_KERNEL_SPEC, 'src/router.js')).href,
         pathToFileURL(path.resolve(process.cwd(), RAW_KERNEL_SPEC, 'src/engine.js')).href,
         pathToFileURL(path.resolve(process.cwd(), RAW_KERNEL_SPEC, 'src/index.js')).href,
         pathToFileURL(path.resolve(process.cwd(), RAW_KERNEL_SPEC, 'lib/index.js')).href,
       ]
     : []),
-  // ↓ 对齐 src/index.ts 真实导出名单：engine.ts 是唯一写入口，src/* 开了免 build 直吃
+  // ↓ 对齐 src/index.ts 真实导出名单：router.ts 是唯一内核入口（SuperagentRouter），src/* 开了免 build 直吃
+  '@deepseek-ai/dsh-superagent/src/router.ts',
   '@deepseek-ai/dsh-superagent/src/engine.ts',
   '@deepseek-ai/dsh-superagent/src/index.ts',
+  '@deepseek-ai/dsh-superagent/src/router.js',
   '@deepseek-ai/dsh-superagent/src/engine.js',
   '@deepseek-ai/dsh-superagent/src/index.js',
   // ↓ build 后的组合根
@@ -129,7 +136,7 @@ export class InboxSut implements SutAdapter {
   }
 
   async setup(): Promise<void> {
-    this.root = this.opts.root ?? await fs.mkdtemp(path.join(process.cwd(), '.sa-test-'));
+    this.root = this.opts.root ?? await fs.mkdtemp(path.join(REDTEAM_DIR, '.sa-test-'));
     this.tmp = !this.opts.root;
     await ensureLayout(this.root, 'ops');
     await fs.mkdir(path.join(this.root, '.superagent'), { recursive: true });
@@ -140,11 +147,11 @@ export class InboxSut implements SutAdapter {
       throw new Error(
         '[redteam] REDTEAM_SUT=dsh 但解析不到 @deepseek-ai/dsh-superagent 的内核。\n' +
         '  当前 KERNEL_IMPORT/DSH_KERNEL_IMPORT = ' + String(RAW_KERNEL_SPEC) + '\n' +
-        '  （相对路径按 cwd=' + process.cwd() + ' 解析；用 ".." 指向包根 superagent/）\n' +
+        '  （相对路径按 cwd=' + process.cwd() + ' 解析；经 pnpm redteam 跑时用 "./src/router.ts"）\n' +
         '  在包目录里执行过 pnpm build 了吗（要产出 lib/index.js + lib/types）？\n' +
         '  或设 KERNEL_IMPORT 指向你的入口，例如：\n' +
-        '    DSH_KERNEL_IMPORT=@deepseek-ai/dsh-superagent/src/core/engine.js\n' +
-        '  本地 checkout 可直接用：node scripts/link-dsh.mjs <包绝对路径>'
+        '    DSH_KERNEL_IMPORT=@deepseek-ai/dsh-superagent/src/router.ts\n' +
+        '  本地 checkout 可直接用：node tests/redteam/scripts/link-dsh.mjs'
       );
     }
     if (this.kernel && !this.dshBin) this.name = `dsh-real(${this.kernel.describe ?? RAW_KERNEL_SPEC ?? '@deepseek-ai/dsh-superagent/src/index.ts'})`;

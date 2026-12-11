@@ -89,6 +89,11 @@ const nonLinuxWebWorkerTests = process.platform === 'linux'
 
 const platformUnsupportedTests = [...windowsUnsupportedTests, ...nonLinuxWebWorkerTests]
 
+// 红队对抗套件自带独立 vitest 配置（tests/redteam/vitest.config.ts，configFile:false）
+// 与 expected-failures.json 把关；根 glob 会把它当普通单测跑，而其真内核档需要
+// KERNEL_IMPORT 环境变量、缺省档（参考内核）带已知差距，故排除出根 `pnpm test`。
+const redteamTests = ['packages/experimental/superagent/tests/redteam/**']
+
 const windowsUnsupportedCoveragePackages = process.platform === 'win32'
   ? [...windowsUnsupportedPackages, 'packages/subprocess/*']
   : []
@@ -269,7 +274,7 @@ export default defineConfig({
     ],
     // .tsx: client component specs (jsdom via per-file @vitest-environment pragma).
     include: testIncludes,
-    exclude: platformUnsupportedTests,
+    exclude: [...platformUnsupportedTests, ...redteamTests],
     // One coverage invocation aggregates both projects. Every suite forks for
     // Node stability; process-bound suites stay separate for inventory control.
     projects: [
@@ -290,6 +295,7 @@ export default defineConfig({
           include: testIncludes,
           exclude: [
             ...platformUnsupportedTests,
+            ...redteamTests,
             ...processBoundTests,
             ...coverageExemptExcludes,
           ],

@@ -14,7 +14,6 @@ export default defineConfig({
     // 只认本目录下的用例
     include: ['test/**/*.spec.ts'],
     exclude: ['node_modules/**', '.superagent/**', '.sa-test-*/**'],
-    root: here,
     globals: false,
     environment: 'node',
     testTimeout: 30_000,
@@ -24,19 +23,21 @@ export default defineConfig({
     reporters: ['default'],
   },
   resolve: {
-    // 让 KERNEL_IMPORT=".." 能解析到上级 superagent 包的 src/engine.ts
+    // 让 KERNEL_IMPORT="../.." 能解析到上级 superagent 包的 src/router.ts
     preserveSymlinks: false,
     alias: {
-      // superagent 引擎唯一的运行时 workspace 依赖，映射到源码（免 build 直吃）
-      '@deepseek-ai/dsh-brand': resolve(here, '..', '..', '..', '..', 'packages', 'util', 'brand', 'src', 'index.ts'),
+      // superagent 引擎唯一的运行时 workspace 依赖，映射到源码（免 build 直吃）。
+      // here=tests/redteam，退 5 层到仓库根，再进 packages/util/brand/src/index.ts。
+      '@deepseek-ai/dsh-brand': resolve(here, '..', '..', '..', '..', '..', 'packages', 'util', 'brand', 'src', 'index.ts'),
     },
   },
-  // ★ 关键：KERNEL_IMPORT=".." 指向的是 redteam 的【父目录】，默认 Vite 会按
-  //   server.fs.allow = [root] 拦下来（报 "Cannot import file outside of project root"）。
-  //   这里把父目录（superagent/）一起放行，monorepo 根也放行以便解析 workspace 依赖。
+  // ★ 关键：KERNEL_IMPORT="../.." 指向的是 tests/redteam 的【上两级】（superagent/），
+  //   默认 Vite 会按 server.fs.allow = [root] 拦下来（报 "Cannot import file outside
+  //   of project root"）。这里把 superagent 包一起放行，monorepo 根也放行以便解析
+  //   workspace 依赖（dsh-brand）。
   server: {
     fs: {
-      allow: [here, resolve(here, '..'), resolve(here, '..', '..', '..', '..')],
+      allow: [here, resolve(here, '..', '..'), resolve(here, '..', '..', '..', '..', '..')],
     },
   },
   // dsh-superagent 的 src/*.ts 用 `.ts` 扩展名互相 import，必须交给 vite 转译，

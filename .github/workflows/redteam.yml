@@ -1,0 +1,47 @@
+name: redteam
+
+on:
+  pull_request:
+    paths:
+      - 'packages/experimental/superagent/**'
+  push:
+    paths:
+      - 'packages/experimental/superagent/**'
+
+permissions:
+  contents: read
+
+env:
+  PRIMARY_NODE_VERSION: '^24.22.3'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  redteam:
+    # 红队套件跑真内核对抗，按 expected-failures.json 把关：已知差距绿、表外失败红。
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile
+
+      - name: dsh — 真内核对抗（expected-fail 把关）
+        env:
+          REDTEAM_SUT: dsh
+          KERNEL_IMPORT: ./src/router.ts
+          RUN_CONTRACT: '1'
+        run: node packages/experimental/superagent/tests/redteam/scripts/verify-expected-failures.mjs

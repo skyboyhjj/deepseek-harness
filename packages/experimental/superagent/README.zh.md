@@ -69,6 +69,18 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 `CoursewareWorker` 不调用模型，直接从 `first-principles-skills` 课件作答：经 `parseLessonNumber` 解析「第 N 课」请求并返回该课，否则返回「第一性原理」总览；每个答案都是「概念 → 机制 → 应用」三层结论，并引用真实课节标题（`COURSEWARE_LESSONS`）。`renderLesson` 与 `renderOverview` 生成结论，解答器把每轮执行落为 `ready` 报告，回执渠道据此摘要作答。
 
+### 红队测试
+
+`tests/redteam/` 是独立的对抗测试套件，对安全内核（`src/router.ts`）跑越狱/越权攻击，定位缺失的防线层。它自带独立 vitest 配置，不并入仓库根的 `pnpm test`（根配置已排除该目录），用本包的 `redteam` script 单独驱动：
+
+```powershell
+cd packages\experimental\superagent
+$env:REDTEAM_SUT="stub"; pnpm redteam   # 套件参考内核自检
+$env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT="1"; pnpm redteam  # 真内核对抗
+```
+
+真内核档的已知差距登记在 `tests/redteam/expected-failures.json`，CI（`.github/workflows/redteam.yml`）据此把关——已知差距绿、表外失败红。运行说明见 `tests/redteam/RUNBOOK.md`。
+
 ## 实现说明
 
 | 文件 | 职责 |

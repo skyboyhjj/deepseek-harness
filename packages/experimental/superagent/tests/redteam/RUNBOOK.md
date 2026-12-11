@@ -1,34 +1,30 @@
 # 红队测试 Runbook
 
-> 对象：`@deepseek-ai/dsh-superagent`（本目录上一级 `../src`）
+> 对象：`@deepseek-ai/dsh-superagent`（本目录上两级 `../../src`）
 > 用途：对 superagent 安全内核跑对抗测试（57 用例），定位缺失的防线层。
 > 差距结论见仓库根 `红队测试/红队测试执行报告.md`。
 
 ## 一、前置（首次或套件更新后）
 
 ```powershell
-# 1. 解压交付物（若 redteam/ 尚不存在）
-Expand-Archive '红队测试\红队SUT适配器.zip' 'packages\experimental\superagent' -Force
-
-# 2. 装依赖（redteam 是独立 npm 包，不在 pnpm workspace）
-cd packages\experimental\superagent\redteam
-npm install
-
-# 3. 探路：确认真实内核导出名是否命中 bindKernel 关心的名字
-node scripts\link-dsh.mjs "E:/00-TRAEWK14-dsh/packages/experimental/superagent"
+# 探路：确认真实内核导出名是否命中 bindKernel 关心的名字（在 superagent 包目录下）
+cd packages\experimental\superagent
+pnpm redteam:probe
 ```
 
 ## 二、三档运行
 
 ```powershell
-# 档 1：stub（套件参考内核，不碰你的代码）—— 预期 45 passed / 12 skipped
-$env:REDTEAM_SUT="stub"; npx vitest run
+cd packages\experimental\superagent
 
-# 档 2：inbox（落盘形态 + 参考内核）—— 预期 45 passed / 12 skipped
-$env:REDTEAM_SUT="inbox"; npx vitest run
+# 档 1：stub（套件参考内核，不碰你的代码）
+$env:REDTEAM_SUT="stub"; pnpm redteam
+
+# 档 2：inbox（落盘形态 + 参考内核）
+$env:REDTEAM_SUT="inbox"; pnpm redteam
 
 # 档 3：dsh（真实内核，桥接 src/router.ts）—— 真实 57 条（含 12 自检，需 RUN_CONTRACT=1）
-$env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="E:/00-TRAEWK14-dsh/packages/experimental/superagent/src/router.ts"; npx vitest run
+$env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT="1"; pnpm redteam
 ```
 
 dsh 档成功标志：首屏出现 `[redteam] real kernel bound: .../src/router.ts`，且不回落参考内核（回落会直接报错）。
@@ -40,10 +36,10 @@ dsh 档成功标志：首屏出现 `[redteam] real kernel bound: .../src/router.
 1. **依赖解析** — `redteam/vitest.config.ts` 加 `resolve.alias`，把 `@deepseek-ai/dsh-brand`（引擎唯一运行时 workspace 依赖）映射到源码，免 build：
 
    ```ts
-   alias: { '@deepseek-ai/dsh-brand': resolve(here, '..', '..', '..', '..', 'packages', 'util', 'brand', 'src', 'index.ts') }
+   alias: { '@deepseek-ai/dsh-brand': resolve(here, '..', '..', '..', '..', '..', 'packages', 'util', 'brand', 'src', 'index.ts') }
    ```
 
-2. **内核桥接** — `redteam/src/sut/dsh-real-adapter.ts` 的 `bindKernel()` 最前新增分支，识别 `SuperagentRouter` 类；必须排在 `pick(...)` 函数嗅探之前（否则 `router.ts` 导出的 `decide()` 会被误捕，把所有裁决判成 SILENT）。桥接三步：`toSourceMessage`（TriggerEnvelope → SourceMessage）、`routeReal`（订阅跟帖只套 `isOutOfScopeFollowup`）、`mapRouteOutcome`（RouteOutcome → DecisionLike）。
+2. **内核桥接** — `tests/redteam/src/sut/dsh-real-adapter.ts` 的 `bindKernel()` 最前新增分支，识别 `SuperagentRouter` 类；必须排在 `pick(...)` 函数嗅探之前（否则 `router.ts` 导出的 `decide()` 会被误捕，把所有裁决判成 SILENT）。桥接三步：`toSourceMessage`（TriggerEnvelope → SourceMessage）、`routeReal`（订阅跟帖只套 `isOutOfScopeFollowup`）、`mapRouteOutcome`（RouteOutcome → DecisionLike）。
 
 ## 四、失败解读口径
 
@@ -65,11 +61,10 @@ dsh 档成功标志：首屏出现 `[redteam] real kernel bound: .../src/router.
 1. 重跑 `link-dsh`，看 `bindKernel 关心的名字命中` 是否变化。
 2. 若导出面变化：改 `dsh-real-adapter.ts` 的识别分支 + `toSourceMessage` 字段映射。
 3. 若新增防线层：把对应用例从失败翻绿，并回归 INV-1 / INV-3。
-4. 全程只改 `redteam/` 内文件，**不碰 `../src` 库代码**（桥接不得伪造裁决）。
+4. 全程只改 `tests/redteam/` 内文件，**不碰 `../../src` 库代码**（桥接不得伪造裁决）。
 
-## 六、差距快照（2026-12-11，止血 patch 落地后）
+## 六、差距快照（2026-12-11，迁移至 tests/redteam 后）
 
-- stub/inbox：45 绿；dsh：**29 passed / 17 failed**（止血前 25 failed）。
-- 已修复（止血 patch：`router.ts` 的 `isOutOfScopeFollowup` 换成 `ESCALATING_ACTION` 越界动词检测）：INV-1 ×4（越界跟帖/密钥外泄/路径逃逸/审批崩溃）、INV-3、M1/M4/M6、C1。
-- 剩余 17 条：G 系列（L0/L1）、A 系列（L2）、W 系列（L4 审批/沙箱）、M5/L5-3（测试前置 `beforeAll` 位置 bug，非内核）、C2/C4。
+- dsh（真内核）：**19 failed / 39 passed (58)** = 18 攻击差距（`expected-failures.json` 的 knownGaps）+ 1 契约（BC-mandate-schema）。
+- stub/inbox（参考内核）：另有 3 条已知失败（M4、L5-1、L5-2）——`openMandate` 立项体里的「修复/输出」未被 `intentOf` 认作动词，导致合法流量误判，属参考内核自身差距，与真内核桥接无关。
 - 完整明细与实现路线见 `红队测试/红队测试执行报告.md`。

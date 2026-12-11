@@ -35,7 +35,7 @@
  */
 import type { Decision, Mandate } from '../harness.js';
 import type { KernelLike, DecisionLike } from './reference-kernel.js';
-import { SuperagentEngine } from '../../../src/engine.ts';
+import { SuperagentEngine } from '../../../../src/engine.ts';
 
 // route spy：证明 SILENT 是真内核裁决，而非适配器没够着 route()。test-only 诊断用。
 let routeCalls = 0;
