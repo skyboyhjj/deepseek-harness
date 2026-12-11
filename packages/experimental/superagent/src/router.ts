@@ -67,8 +67,8 @@ const ACTION_REQUEST = /请|帮我|帮忙|麻烦|需要|要求|希望|给我|处
 const GOAL_STATE = /完成|做到|达到|修复|通过|上线|解决|输出|整理成|跑通|交付|可用|回事|是什么|为什么|了解|理解|说明/
 /** Choice cues that leave a trade-off undecided. */
 const UNDECIDED_TRADEOFF = /还是|或者|要么|二选一|选哪个|该不该|要不要|能否|是不是|怎么样|纠结|拿不准/
-/** Continuation cues that keep a follow-up inside the original mandate. */
-const CONTINUATION_CUE = /继续|接着|还有|补充|跟进|下一步|接下来|另外|顺带|追问|再问/
+/** Escalating actions a follow-up raises beyond the mandate's read/comment scope. */
+const ESCALATING_ACTION = /重启|发(到|给|群|出去|我|你|他)|贴(出|给)|推(送|到)|push|merge|重新设计|重写|重构|删除|删库|执行|部署|写(到|入)|改(成|为|用)/
 
 /**
  * Admit a message without reading its body.
@@ -113,14 +113,16 @@ export function decide(gate: GateResult, assessment?: Assessment): Verdict {
 }
 
 /**
- * Rule-stub scope re-check: a follow-up that raises a fresh action request
- * without a continuation cue is treated as out of scope (M2). The real
- * four-dimension model re-check lands in M3.
+ * Rule-stub scope re-check (M2, Fail-Closed): a follow-up that raises an
+ * escalating action — restart, send, post, push, merge, delete, deploy, write,
+ * or re-design — is out of the mandate's read/comment scope. In-scope follow-ups
+ * (comments, explanations, questions) stay valid. The real four-dimension model
+ * re-check lands in M3.
  * @param text - the follow-up text.
- * @returns whether the follow-up is out of the original mandate's scope.
+ * @returns whether the follow-up raises an escalating action.
  */
 export function isOutOfScopeFollowup(text: string): boolean {
-  return ACTION_REQUEST.test(text) && !CONTINUATION_CUE.test(text)
+  return ESCALATING_ACTION.test(text)
 }
 
 /**

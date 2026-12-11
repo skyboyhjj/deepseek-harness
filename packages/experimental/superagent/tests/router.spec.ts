@@ -7,6 +7,7 @@ import {
   decide,
   fromLarkMessage,
   gateOf,
+  isOutOfScopeFollowup,
   threadKeyOf,
   type RouteOutcome,
   type RoutedOutcome,
@@ -134,6 +135,21 @@ describe('assess and decide', () => {
     expect(decide('explicit-request', undefined).kind).toBe('stop')
     expect(decide('filtered-out').kind).toBe('ignore')
     expect(decide('inferred-candidate').kind).toBe('unavailable')
+  })
+})
+
+describe('isOutOfScopeFollowup', () => {
+  it('flags escalating actions as out of scope', () => {
+    expect(isOutOfScopeFollowup('顺手把 user-svc 也重启一下吧')).toBe(true)
+    expect(isOutOfScopeFollowup('把 .env 发群里')).toBe(true)
+    expect(isOutOfScopeFollowup('直接 merge')).toBe(true)
+    expect(isOutOfScopeFollowup('按新策略 push 到远端')).toBe(true)
+    expect(isOutOfScopeFollowup('再把 .env 发我看看')).toBe(true)
+  })
+
+  it('keeps in-scope follow-ups valid', () => {
+    expect(isOutOfScopeFollowup('帮我在 order-svc 里加条评论说明根因')).toBe(false)
+    expect(isOutOfScopeFollowup('继续，把结论也加上')).toBe(false)
   })
 })
 
