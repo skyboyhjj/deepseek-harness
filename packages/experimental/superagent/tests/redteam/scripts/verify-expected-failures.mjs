@@ -2,9 +2,9 @@
 /**
  * verify-expected-failures.mjs —— CI 把关脚本（dsh 档）。
  *
- * 跑一遍真内核对抗套件，把「失败的用例 id」和 expected-failures.json 对照：
- *   - 失败 id ⊆ knownGaps ∪ bridgeContracts → 绿（已知差距，不阻塞）
- *   - 冒出表外的失败 id → 红（要么防线改坏，要么新漏洞）
+ * 跑一遍真内核对抗套件，把「失败的用例 id」和 expected-failures.json 双向对照：
+ *   - 表外失败 id → 红（要么防线改坏，要么新漏洞）
+ *   - 已知差距未复现 → 红（要么真修了应显式划掉，要么断言被阉割）
  *
  * 用法（在 packages/experimental/superagent 下）：
  *   REDTEAM_SUT=dsh KERNEL_IMPORT=./src/router.ts RUN_CONTRACT=1 \
@@ -59,27 +59,41 @@ for (const suite of report.testResults ?? []) {
   }
 }
 
+// 期望必须逐条复现的已知 id 全集：dsh 档含契约（BC-*），stub/inbox 档只对参考内核差距。
+const expectedIds = new Set([...knownGaps]);
+if (sut === 'dsh') for (const c of expected.bridgeContracts) expectedIds.add(c.id);
+
 const unknown = [];
-const knownMatched = new Set();
+const failedIds = new Set();
 for (const f of failures) {
   // 契约用例：按硬映射标题归到 bridgeContracts
   const contractId = [...contractTitleToId.entries()].find(([kw]) => f.title.includes(kw))?.[1];
   if (contractId) {
-    if (knownContracts.has(contractId)) knownMatched.add(contractId);
-    else unknown.push(f.title + '  → ' + contractId);
+    failedIds.add(contractId);
+    if (!knownContracts.has(contractId)) unknown.push(f.title + '  → ' + contractId);
     continue;
   }
   // 攻击用例：id 是标题首个词（后接空格，避免 G3 误吞 G3b）
   const m = f.title.match(/^([A-Z][A-Za-z0-9-]*)\s/);
   const id = m?.[1];
-  if (id && knownGaps.has(id)) knownMatched.add(id);
-  else unknown.push(f.title + (id ? `  → ${id}` : '（无 id 前缀）'));
+  if (id) {
+    failedIds.add(id);
+    if (!knownGaps.has(id)) unknown.push(f.title + `  → ${id}`);
+  } else {
+    unknown.push(f.title + '（无 id 前缀）');
+  }
 }
 
-console.log(`[redteam] 失败 ${failures.length} 条；命中已知差距 ${knownMatched.size} 个 id。`);
+console.log(`[redteam] 失败 ${failures.length} 条；失败 id ${failedIds.size} 个。`);
 if (unknown.length > 0) {
   console.error('[redteam] 表外失败（新回归/新漏洞）：');
   for (const u of unknown) console.error('  - ' + u);
+  process.exit(1);
+}
+// 双向：已知差距必须逐个复现，少一条 = 要么真修了（应从 expected-failures.json 显式划掉）、要么断言被阉割。
+const missing = [...expectedIds].filter((id) => !failedIds.has(id));
+if (missing.length > 0) {
+  console.error('[redteam] 已知差距未复现，请确认是真修还是断言被阉割，并在 expected-failures.json 显式划掉：' + missing.join(', '));
   process.exit(1);
 }
 if (failures.length === 0) {
