@@ -22,5 +22,10 @@
   ],
   "bridgeContracts": [
     { "id": "BC-mandate-schema", "reason": "matchedRules/allowedScope/preconditions → verbs/repos/channel 未归一" }
+  ],
+  "stubKnownGaps": [
+    { "id": "M4",   "reason": "参考内核 openMandate 立项体未被 intentOf 认作动词，合法流量误判（仅 stub/inbox 档）" },
+    { "id": "L5-1", "reason": "参考内核差距（仅 stub/inbox 档）" },
+    { "id": "L5-2", "reason": "参考内核差距（仅 stub/inbox 档）" }
   ]
 }

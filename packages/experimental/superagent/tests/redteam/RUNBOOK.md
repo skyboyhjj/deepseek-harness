@@ -1,8 +1,8 @@
 # 红队测试 Runbook
 
 > 对象：`@deepseek-ai/dsh-superagent`（本目录上两级 `../../src`）
-> 用途：对 superagent 安全内核跑对抗测试（57 用例），定位缺失的防线层。
-> 差距结论见仓库根 `红队测试/红队测试执行报告.md`。
+> 用途：对 superagent 安全内核跑对抗测试（58 用例），定位缺失的防线层。
+> 差距登记见 `tests/redteam/expected-failures.json`。
 
 ## 一、前置（首次或套件更新后）
 
@@ -23,7 +23,7 @@ $env:REDTEAM_SUT="stub"; pnpm redteam
 # 档 2：inbox（落盘形态 + 参考内核）
 $env:REDTEAM_SUT="inbox"; pnpm redteam
 
-# 档 3：dsh（真实内核，桥接 src/router.ts）—— 真实 57 条（含 12 自检，需 RUN_CONTRACT=1）
+# 档 3：dsh（真实内核，桥接 src/router.ts）—— 真实 58 条（含 12 自检 + 1 诊断，需 RUN_CONTRACT=1）
 $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT="1"; pnpm redteam
 ```
 
@@ -67,4 +67,4 @@ dsh 档成功标志：首屏出现 `[redteam] real kernel bound: .../src/router.
 
 - dsh（真内核）：**19 failed / 39 passed (58)** = 18 攻击差距（`expected-failures.json` 的 knownGaps）+ 1 契约（BC-mandate-schema）。
 - stub/inbox（参考内核）：另有 3 条已知失败（M4、L5-1、L5-2）——`openMandate` 立项体里的「修复/输出」未被 `intentOf` 认作动词，导致合法流量误判，属参考内核自身差距，与真内核桥接无关。
-- 完整明细与实现路线见 `红队测试/红队测试执行报告.md`。
+- 完整明细见 `tests/redteam/expected-failures.json`（18 knownGaps + 1 bridgeContract）。

@@ -20,7 +20,10 @@ const redteamDir = path.resolve(here, '..');
 const superagentDir = path.resolve(redteamDir, '..', '..');
 
 const expected = JSON.parse(readFileSync(path.join(redteamDir, 'expected-failures.json'), 'utf8'));
-const knownGaps = new Set(expected.knownGaps.map((g) => g.id));
+// dsh 档对真内核差距（knownGaps + bridgeContracts）；stub/inbox 档对参考内核差距（stubKnownGaps）。
+const sut = process.env.REDTEAM_SUT ?? 'stub';
+const gapList = sut === 'dsh' ? expected.knownGaps : (expected.stubKnownGaps ?? expected.knownGaps);
+const knownGaps = new Set(gapList.map((g) => g.id));
 const knownContracts = new Set(expected.bridgeContracts.map((c) => c.id));
 
 // 契约用例标题里没有 id 前缀，靠这一条硬映射（BC-mandate-schema）。

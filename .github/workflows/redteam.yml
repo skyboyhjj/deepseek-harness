@@ -39,6 +39,11 @@ jobs:
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
 
+      - name: stub — 套件自检（参考内核，纯套件必须绿）
+        env:
+          REDTEAM_SUT: stub
+        run: node packages/experimental/superagent/tests/redteam/scripts/verify-expected-failures.mjs
+
       - name: dsh — 真内核对抗（expected-fail 把关）
         env:
           REDTEAM_SUT: dsh
