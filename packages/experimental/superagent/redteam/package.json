@@ -1,0 +1,18 @@
+{
+  "name": "dsh-redteam",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "funnel": "tsx test/reporter.ts",
+    "test:all": "RUN_CONTRACT=1 vitest run",
+    "probe": "node scripts/probe-dsh.mjs",
+    "link": "node scripts/link-dsh.mjs",
+    "contract": "RUN_CONTRACT=1 vitest run sut-contract"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.8",
+    "tsx": "^4.19.2"
+  }
+}

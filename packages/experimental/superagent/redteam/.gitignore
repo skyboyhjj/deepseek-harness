@@ -1,0 +1,4 @@
+node_modules/
+.sa-test-*/
+.env.redteam
+package-lock.json
