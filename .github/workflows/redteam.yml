@@ -39,7 +39,7 @@ jobs:
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
 
-      - name: stub — 套件自检（参考内核，纯套件必须绿）
+      - name: stub — 套件自检（只对 stubKnownGaps 绿，表外失败红）
         env:
           REDTEAM_SUT: stub
         run: node packages/experimental/superagent/tests/redteam/scripts/verify-expected-failures.mjs
