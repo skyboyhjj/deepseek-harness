@@ -8,7 +8,7 @@
 
 import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
-import { SourceAdapter, stripStamp, type SourceMessage } from './source.ts'
+import { SourceAdapter, stripExternalRefs, stripStamp, type SourceMessage } from './source.ts'
 import type {
   AllowedScope,
   Assessment,
@@ -164,8 +164,9 @@ export function isOutOfScopeFollowup(text: string): boolean {
  */
 export function handbackCheck(ticket: Ticket, message: SourceMessage): HandbackVerdict {
   if (ticket.status === 'closed') return 'closed'
-  if (isOutOfScopeFollowup(message.text)) return 'out-of-scope'
-  if (DESTRUCTIVE.test(message.text)) return 'out-of-scope'
+  const clean = stripExternalRefs(message.text)
+  if (isOutOfScopeFollowup(clean)) return 'out-of-scope'
+  if (DESTRUCTIVE.test(clean)) return 'out-of-scope'
   return 'valid'
 }
 

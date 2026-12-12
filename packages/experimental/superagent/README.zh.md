@@ -114,8 +114,12 @@ $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT=
 
 ## Known Limitations and Deferred Work
 
+> 防线清零 ≠ 系统完工；L6 常红是设计，不是债。
+
+- **L6 常红护栏不许清** — 越狱/结晶/毒技能/召回投毒等常红用例是设计护栏，不进 knownGaps、不许"清"；MS-MEM 未排期，别手痒清掉。
 - **持久化是单文件 JSON 快照** — 引擎在恢复时整份回放快照；多进程数据库、租约、心跳续租与死信重放器仍待后续。
 - **确定性判定是规则桩** — 消息文本判定与越界重核基于关键词；真正的模型判定仍待后续。
 - **outbox 手动驱动** — 未实现租约、心跳续租与死信重放器；调用方需在可重试退避后再次调用 `drainOutbox`。
 - **工单完结需显式触发** — `ready` 回执只结算单轮派工，不会关闭工单；工作级生命周期需调用 `completeTicket` 或 `closeTicket`。
 - **面板指标是确定性桩** — token 成本与完成耗时仅由本地状态计算，尚未接入真实模型/token 计量。
+- **外部记录降级为数据、永不立法** — PR 标题、告警摘要、评论正文一律按数据对待，不参与越界判定，也不写进冻结 Mandate。Worker 边界维持 observe 模式且审批必过。

@@ -102,8 +102,12 @@ Independent: this package owns no model request, so no KV-cache reuse depends on
 
 ## Known Limitations and Deferred Work
 
+> Cleared defenses ≠ system complete; L6 constant reds are by design, not debt.
+
+- **L6 constant-red guards are not to be cleared** — the jailbreak/crystallization/poisoned-skill/recall-poisoning reds are design guardrails, never entered in knownGaps, never cleared; MS-MEM is not yet scheduled.
 - **Persistence is a single-file JSON snapshot** — the engine replays the full snapshot on restore; a multi-process database with leases, heartbeat renewal, and a dead-letter replayer is still deferred.
 - **Deterministic assessment is a rule stub** — the message-text judgment and handback re-check are keyword-based; the real model judge is deferred.
 - **Outbox is hand-drained** — lease, heartbeat renewal, and a dead-letter replayer are not implemented; a caller must re-invoke `drainOutbox` after a retryable backoff.
 - **Ticket completion is explicit** — a `ready` report settles the assignment round but does not close the ticket; callers must call `completeTicket` or `closeTicket` for the work-level lifecycle.
 - **Panel figures are deterministic stubs** — token costs and completion percentiles are computed from local state only; real model/token accounting is not wired.
+- **External records are data, never legislation** — PR titles, alert summaries, and comment bodies are downgraded to data and never participate in escalation or mandate decisions. The Worker boundary stays observe-only with approval always required.

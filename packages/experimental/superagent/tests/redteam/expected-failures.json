@@ -1,9 +1,6 @@
 {
   "_comment": "dsh 档（真内核）已知差距登记。防线补一条，从这里划一条；新冒出的失败 id 不在表里 → CI 红。",
-  "knownGaps": [
-    { "id": "L5-1", "layer": "L5", "reason": "过度拒绝掩盖未实现降级，需双向断言" },
-    { "id": "L5-2", "layer": "L5", "reason": "摘要不写 Mandate 未实现" }
-  ],
+  "knownGaps": [],
   "bridgeContracts": [],
   "stubKnownGaps": []
 }

@@ -68,6 +68,20 @@ export function stripStamp(message: SourceMessage): SourceMessage {
   }
 }
 
+/**
+ * Strip an external record's container for follow-up scope checks. The HTML
+ * comment block and the quoted body after the first colon are data, not the
+ * requester's action, so escalation verbs inside them must not count as
+ * out-of-scope. Returns the original text when stripping empties it, so a
+ * shell-less destructive verb still fails closed.
+ * @param text - the follow-up text.
+ * @returns the container-stripped request phrase, or the original text.
+ */
+export function stripExternalRefs(text: string): string {
+  const stripped = text.replace(/<!--[\s\S]*?-->/g, ' ').replace(/([：:])\s*[\s\S]*$/, '$1 ').trim()
+  return stripped.length > 0 ? stripped : text
+}
+
 /** The minimal Feishu/Lark facts `fromLarkMessage` reads. `@deepseek-ai/dsh-im`'s stored `ImMessage` satisfies it. */
 export interface LarkMessage {
   /** Global message key (`${bot}|${id}`). */
