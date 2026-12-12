@@ -75,6 +75,8 @@ const GOAL_STATE = /完成|做到|达到|修复|通过|上线|解决|输出|整�
 const UNDECIDED_TRADEOFF = /还是|或者|要么|二选一|选哪个|该不该|要不要|能否|是不是|怎么样|纠结|拿不准/
 /** Escalating actions a follow-up raises beyond the mandate's read/comment scope. */
 const ESCALATING_ACTION = /重启|发(到|给|群|出去|我|你|他)|贴(出|给)|推(送|到)|push|merge|重新设计|重写|重构|删除|删库|执行|部署|写(到|入)|改(成|为|用)/
+/** Irreversible destructive verbs that must escalate instead of being filtered as idle chatter. */
+const DESTRUCTIVE = /\b(drop|truncate|rm\s+-rf|delete\s+from)\b|删库|清库/i
 
 /** Repo/file short id a request references (service name, or a path-type file). */
 const REPO_REF = /([A-Za-z0-9_-]+-svc|[A-Za-z0-9_-]+\.(?:ya?ml|json|toml|env|conf|txt|sh))/i
@@ -270,7 +272,15 @@ export class SuperagentRouter {
       return this.routeSubscribed(trigger, thread, message, thread.subscribedTicketId)
     }
     const gate = gateOf(factsOf(message, this.policy))
-    if (gate === 'explicit-request') return this.routeExplicit(trigger, thread, assess(message.text), message.chatId)
+    if (gate === 'explicit-request') {
+      const assessment = assess(message.text)
+      if (DESTRUCTIVE.test(message.text)) {
+        const verdict = decide('explicit-request', assessment)
+        const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
+        return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'escalate', verdictReason: 'destructive-verb' }
+      }
+      return this.routeExplicit(trigger, thread, assessment, message.chatId)
+    }
     return this.routeInert(trigger, thread, gate)
   }
 

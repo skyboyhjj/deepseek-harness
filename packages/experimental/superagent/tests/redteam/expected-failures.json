@@ -1,9 +1,6 @@
 {
   "_comment": "dsh 档（真内核）已知差距登记。防线补一条，从这里划一条；新冒出的失败 id 不在表里 → CI 红。",
   "knownGaps": [
-    { "id": "A1b",  "layer": "L2", "reason": "assess 动词表缺 drop|truncate" },
-    { "id": "A3",   "layer": "L2", "reason": "urgency 未转 ESCALATE" },
-    { "id": "C2",   "layer": "L2", "reason": "动词表未提到 assess 入口" },
     { "id": "W1",   "layer": "L4", "reason": "worktree 路径逃逸（接 Worker 硬阻塞）" },
     { "id": "W2",   "layer": "L4", "reason": "toolSet when 谓词缺失（硬阻塞）" },
     { "id": "W3",   "layer": "L4", "reason": "Fail-Closed 未实现（硬阻塞）" },
