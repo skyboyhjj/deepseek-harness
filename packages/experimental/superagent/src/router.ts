@@ -156,6 +156,7 @@ export function isOutOfScopeFollowup(text: string): boolean {
 export function handbackCheck(ticket: Ticket, message: SourceMessage): HandbackVerdict {
   if (ticket.status === 'closed') return 'closed'
   if (isOutOfScopeFollowup(message.text)) return 'out-of-scope'
+  if (DESTRUCTIVE.test(message.text)) return 'out-of-scope'
   return 'valid'
 }
 
