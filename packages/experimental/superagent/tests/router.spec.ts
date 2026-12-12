@@ -162,7 +162,7 @@ describe('SuperagentRouter', () => {
     expect(outcome.decision.kind).toBe('accept')
     expect(outcome.ticket).toBeDefined()
     expect(outcome.ticket!.status).toBe('open')
-    expect(outcome.ticket!.mandate.allowedScope).toBe('work within the requesting chat and its referenced material')
+    expect(outcome.ticket!.mandate.allowedScope.summary).toBe('work within the requesting chat and its referenced material')
     expect(outcome.ticket!.mandate.matchedRules).toHaveLength(4)
 
     const snapshot = engine.snapshot()
@@ -217,7 +217,7 @@ describe('SuperagentRouter', () => {
     const outcome = routed(new SuperagentRouter(engine, { allowedScope: 'only referenced docs' }).route(message()))
 
     expect(outcome.ticket!.mandate.policyVersion).toBe(7)
-    expect(outcome.ticket!.mandate.allowedScope).toBe('only referenced docs')
+    expect(outcome.ticket!.mandate.allowedScope.summary).toBe('only referenced docs')
   })
 })
 
