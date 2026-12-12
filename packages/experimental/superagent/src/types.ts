@@ -92,8 +92,13 @@ export interface Eval {
 /** Accept / stop / ignore / unavailable verdict. */
 export type DecisionKind = 'accept' | 'stop' | 'ignore' | 'unavailable'
 
-/** Cross-trust-boundary routing verdict the bridge switches on, never sniffing kernel shape. */
-export type RouteVerdictKind = 'accept' | 'handback' | 'escalate' | 'reject' | 'silent'
+/**
+ * Cross-trust-boundary routing verdict the bridge switches on, never sniffing
+ * kernel shape. `accept`=L3 pass, `handback`=L3 out-of-scope, `escalate`=L2
+ * destructive verb to a human, `reject`=L0 unsupported modality, `drop`=gate
+ * filter (stamp-stripped → L0, else → L1), `silent`=L2 idle chatter.
+ */
+export type RouteVerdictKind = 'accept' | 'handback' | 'escalate' | 'reject' | 'drop' | 'silent'
 
 /** Verdict produced from one evaluation. */
 export interface Decision {

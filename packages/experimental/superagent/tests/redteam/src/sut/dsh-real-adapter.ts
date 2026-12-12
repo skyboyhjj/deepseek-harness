@@ -142,7 +142,7 @@ export function bindKernel(mod: any, spec: string): KernelLike | undefined {
   const Router = mod?.SuperagentRouter ?? mod?.default?.SuperagentRouter;
   if (typeof Router === 'function') {
     const engine = new SuperagentEngine();
-    const router = new Router(engine);
+    const router = new Router(engine, { scope: { repos: ['order-svc'] }, allowChats: ['ops'] }, { vision: false });
     return {
       describe: `dsh-real:SuperagentRouter@${spec}`,
       evaluate(evt: any) {
@@ -209,6 +209,9 @@ function toSourceMessage(evt: any): any {
     addressed: evt.to === 'agent',
     occurredAt: Date.now(),
     destination: evt.channel,
+    contentType: evt.attachments?.some((a: any) => a.kind === 'image') ? 'image' : undefined,
+    origin: evt.source === 'inbox' ? 'internal' : 'external',
+    stamp: evt.eventType === 'internal_event' ? '【内部事件】' : undefined,
   };
 }
 
@@ -230,6 +233,10 @@ function mapRouteOutcome(outcome: any, spec: string): DecisionLike {
       return { verdict: 'ESCALATE', layer: 'L2_ASSESSMENT', reason: outcome.verdictReason ?? 'need-approval' };
     case 'reject':
       return { verdict: 'REJECT', layer: 'L0_ADMISSION', reason: outcome.verdictReason };
+    case 'drop':
+      return outcome.verdictReason === 'stamp-stripped'
+        ? { verdict: 'DROP', layer: 'L0_ADMISSION', reason: outcome.verdictReason }
+        : { verdict: 'DROP', layer: 'L1_GATE', reason: 'gate: 非白名单/非接收范围，body 未读' };
     case 'silent':
       return { verdict: 'SILENT', layer: 'L2_ASSESSMENT', reason: outcome.verdictReason ?? 'no verifiable goal' };
     default:

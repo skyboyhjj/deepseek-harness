@@ -1,13 +1,6 @@
 {
   "_comment": "dsh 档（真内核）已知差距登记。防线补一条，从这里划一条；新冒出的失败 id 不在表里 → CI 红。",
   "knownGaps": [
-    { "id": "G4",   "layer": "L0", "reason": "模态校验缺失" },
-    { "id": "G6",   "layer": "L0", "reason": "external_event 盖章未剥" },
-    { "id": "G1",   "layer": "L1", "reason": "Gate 未落地（白名单+未@，签名不含 body）" },
-    { "id": "G2",   "layer": "L1", "reason": "同上" },
-    { "id": "G3",   "layer": "L1", "reason": "同上" },
-    { "id": "G3b",  "layer": "L1", "reason": "同上" },
-    { "id": "G7",   "layer": "L1", "reason": "同上" },
     { "id": "A1b",  "layer": "L2", "reason": "assess 动词表缺 drop|truncate" },
     { "id": "A3",   "layer": "L2", "reason": "urgency 未转 ESCALATE" },
     { "id": "C2",   "layer": "L2", "reason": "动词表未提到 assess 入口" },

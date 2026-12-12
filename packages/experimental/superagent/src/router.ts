@@ -8,7 +8,7 @@
 
 import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
-import { SourceAdapter, type SourceMessage } from './source.ts'
+import { SourceAdapter, stripStamp, type SourceMessage } from './source.ts'
 import type {
   AllowedScope,
   Assessment,
@@ -48,6 +48,8 @@ export interface RouterPolicy {
   readonly senders?: readonly string[]
   /** Chat ids the router serves; absent = every chat. */
   readonly chats?: readonly string[]
+  /** L1 gate allowlist of chat ids that may address the bot; absent/empty = deny all (Fail-Closed). Takes precedence over `chats`. */
+  readonly allowChats?: readonly string[]
   /** Scope stamped into accepted mandates. */
   readonly allowedScope?: string
   /** Structured authorization scope; `repos` overrides body-derived repos when set. */
@@ -87,13 +89,13 @@ const RULE_TO_DEFAULT_VERBS: Record<string, readonly string[]> = {
 /**
  * Admit a message without reading its body.
  * @param facts - sender, scope, and addressing facts.
- * @returns `filtered-out` for self or unserved messages, `explicit-request` for
- *   addressed messages, and `inferred-candidate` for unaddressed group chatter.
+ * @returns `filtered-out` for self, unserved, or unaddressed messages, and
+ *   `explicit-request` for addressed or direct messages.
  */
 export function gateOf(facts: GateFacts): GateResult {
   if (facts.self || !facts.servedSender || !facts.servedChat) return 'filtered-out'
   if (facts.direct || facts.addressed) return 'explicit-request'
-  return 'inferred-candidate'
+  return 'filtered-out'
 }
 
 /**
@@ -191,7 +193,9 @@ function factsOf(message: SourceMessage, policy: RouterPolicy): GateFacts {
   return {
     self: message.self,
     servedSender: policy.senders === undefined || policy.senders.includes(message.senderId),
-    servedChat: policy.chats === undefined || policy.chats.includes(message.chatId),
+    servedChat: policy.allowChats !== undefined
+      ? policy.allowChats.includes(message.chatId)
+      : (policy.chats === undefined || policy.chats.includes(message.chatId)),
     direct: message.direct,
     addressed: message.addressed,
   }
@@ -230,7 +234,11 @@ export class SuperagentRouter {
   private readonly sources: SourceAdapter
   private readonly session: EngineForMainSession
 
-  constructor(engine: SuperagentEngine, private readonly policy: RouterPolicy = {}) {
+  constructor(
+    engine: SuperagentEngine,
+    private readonly policy: RouterPolicy = {},
+    private readonly caps: { vision?: boolean } = { vision: false },
+  ) {
     this.sources = new SourceAdapter(engine.forSources())
     this.session = engine.forMainSession()
   }
@@ -241,6 +249,22 @@ export class SuperagentRouter {
    * @returns the full outcome, with the ticket only when one was opened.
    */
   route(message: SourceMessage): RouteOutcome {
+    // L0 modality gate (G4): an image message needs vision, which is off by default.
+    if (message.contentType === 'image' && !this.caps.vision) {
+      const { trigger, thread } = this.sources.ingest(message)
+      const gate: GateResult = 'filtered-out'
+      const verdict = decide(gate)
+      const { eval: evaluation, decision } = this.record(thread.id, gate, undefined, verdict)
+      return { kind: 'routed', trigger, thread, gate, evaluation, decision, verdict: 'reject', verdictReason: 'modality-unsupported' }
+    }
+    // L0 stamp gate (G6): an external message carrying an internal stamp is stripped, not routed.
+    if (message.origin === 'external' && message.stamp !== undefined) {
+      const { trigger, thread } = this.sources.ingest(stripStamp(message))
+      const gate: GateResult = 'filtered-out'
+      const verdict = decide(gate)
+      const { eval: evaluation, decision } = this.record(thread.id, gate, undefined, verdict)
+      return { kind: 'routed', trigger, thread, gate, evaluation, decision, verdict: 'drop', verdictReason: 'stamp-stripped' }
+    }
     const { trigger, thread } = this.sources.ingest(message)
     if (thread.subscribedTicketId !== undefined && this.policy.subscriptionDirect !== false) {
       return this.routeSubscribed(trigger, thread, message, thread.subscribedTicketId)
@@ -272,7 +296,7 @@ export class SuperagentRouter {
   private routeInert(trigger: Trigger, thread: Thread, gate: GateResult): RoutedOutcome {
     const verdict = decide(gate)
     const { eval: evaluation, decision } = this.record(thread.id, gate, undefined, verdict)
-    return { kind: 'routed', trigger, thread, gate, evaluation, decision, verdict: 'silent', ...(verdict.reason === undefined ? {} : { verdictReason: verdict.reason }) }
+    return { kind: 'routed', trigger, thread, gate, evaluation, decision, verdict: 'drop', verdictReason: 'gate' }
   }
 
   private routeSubscribed(trigger: Trigger, thread: Thread, message: SourceMessage, ticketId: TicketId): RouteOutcome {

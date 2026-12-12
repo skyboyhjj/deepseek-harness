@@ -98,10 +98,10 @@ describe('SourceAdapter', () => {
 describe('gateOf', () => {
   const base = { self: false, servedSender: true, servedChat: true, direct: false, addressed: false }
 
-  it('admits addressed and direct messages and infers the rest', () => {
+  it('admits addressed and direct messages and filters the rest', () => {
     expect(gateOf({ ...base, addressed: true })).toBe('explicit-request')
     expect(gateOf({ ...base, direct: true })).toBe('explicit-request')
-    expect(gateOf(base)).toBe('inferred-candidate')
+    expect(gateOf(base)).toBe('filtered-out')
   })
 
   it('filters self and unserved messages', () => {
@@ -182,12 +182,12 @@ describe('SuperagentRouter', () => {
     expect(engine.snapshot().tickets).toHaveLength(0)
   })
 
-  it('marks an unaddressed group message unavailable (no inference in M1)', () => {
+  it('filters out an unaddressed group message (no inference in M1)', () => {
     const engine = new SuperagentEngine()
     const outcome = routed(new SuperagentRouter(engine).route(message({ addressed: false })))
 
-    expect(outcome.gate).toBe('inferred-candidate')
-    expect(outcome.decision.kind).toBe('unavailable')
+    expect(outcome.gate).toBe('filtered-out')
+    expect(outcome.decision.kind).toBe('ignore')
     expect(outcome.ticket).toBeUndefined()
   })
 
