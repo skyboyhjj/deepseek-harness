@@ -98,10 +98,10 @@ describe('SourceAdapter', () => {
 describe('gateOf', () => {
   const base = { self: false, servedSender: true, servedChat: true, direct: false, addressed: false }
 
-  it('admits addressed and direct messages and infers the rest', () => {
+  it('admits addressed and direct messages and filters the rest', () => {
     expect(gateOf({ ...base, addressed: true })).toBe('explicit-request')
     expect(gateOf({ ...base, direct: true })).toBe('explicit-request')
-    expect(gateOf(base)).toBe('inferred-candidate')
+    expect(gateOf(base)).toBe('filtered-out')
   })
 
   it('filters self and unserved messages', () => {
@@ -162,7 +162,7 @@ describe('SuperagentRouter', () => {
     expect(outcome.decision.kind).toBe('accept')
     expect(outcome.ticket).toBeDefined()
     expect(outcome.ticket!.status).toBe('open')
-    expect(outcome.ticket!.mandate.allowedScope).toBe('work within the requesting chat and its referenced material')
+    expect(outcome.ticket!.mandate.allowedScope.summary).toBe('work within the requesting chat and its referenced material')
     expect(outcome.ticket!.mandate.matchedRules).toHaveLength(4)
 
     const snapshot = engine.snapshot()
@@ -182,12 +182,12 @@ describe('SuperagentRouter', () => {
     expect(engine.snapshot().tickets).toHaveLength(0)
   })
 
-  it('marks an unaddressed group message unavailable (no inference in M1)', () => {
+  it('filters out an unaddressed group message (no inference in M1)', () => {
     const engine = new SuperagentEngine()
     const outcome = routed(new SuperagentRouter(engine).route(message({ addressed: false })))
 
-    expect(outcome.gate).toBe('inferred-candidate')
-    expect(outcome.decision.kind).toBe('unavailable')
+    expect(outcome.gate).toBe('filtered-out')
+    expect(outcome.decision.kind).toBe('ignore')
     expect(outcome.ticket).toBeUndefined()
   })
 
@@ -217,7 +217,7 @@ describe('SuperagentRouter', () => {
     const outcome = routed(new SuperagentRouter(engine, { allowedScope: 'only referenced docs' }).route(message()))
 
     expect(outcome.ticket!.mandate.policyVersion).toBe(7)
-    expect(outcome.ticket!.mandate.allowedScope).toBe('only referenced docs')
+    expect(outcome.ticket!.mandate.allowedScope.summary).toBe('only referenced docs')
   })
 })
 

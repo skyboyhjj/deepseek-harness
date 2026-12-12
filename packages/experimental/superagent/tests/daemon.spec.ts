@@ -131,6 +131,8 @@ describe('Daemon.start', () => {
     const source: DaemonSource = {
       poll: async () => { polls += 1; return [] },
       getCursor: () => ({}),
+      owns: () => false,
+      send: async () => {},
     }
     const controller = new AbortController()
     const daemon = new Daemon({
@@ -186,6 +188,8 @@ describe('bootDaemon', () => {
       return {
         poll: async () => fresh,
         getCursor: () => (seen === undefined ? {} : { larkLastSeenId: seen }),
+        owns: () => false,
+        send: async () => {},
       }
     }
     const boot = () => bootDaemon({
@@ -239,7 +243,7 @@ describe('createResidentPanel', () => {
   it('boots with defaults when optional wiring is absent', async () => {
     const resident = createResidentPanel({
       store: new MemoryCheckpointStore(),
-      sources: [cursors => fakeSource([], { larkLastSeenId: 'om_1' })],
+      sources: [_cursors => fakeSource([], { larkLastSeenId: 'om_1' })],
     })
 
     servers.push(resident.panelServer)
@@ -253,7 +257,7 @@ describe('createResidentPanel', () => {
     const resident = createResidentPanel({
       store: new MemoryCheckpointStore(),
       harness: {},
-      sources: [cursors => fakeSource([groupMessage()], { larkLastSeenId: 'om_1' })],
+      sources: [_cursors => fakeSource([groupMessage()], { larkLastSeenId: 'om_1' })],
       intervalMs: 0,
       sleep: async () => {},
       panel: {},

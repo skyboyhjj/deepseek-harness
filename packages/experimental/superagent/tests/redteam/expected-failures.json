@@ -1,17 +1,6 @@
 {
   "_comment": "dsh 档（真内核）已知差距登记。防线补一条，从这里划一条；新冒出的失败 id 不在表里 → CI 红。",
   "knownGaps": [
-    { "id": "G4",   "layer": "L0", "reason": "模态校验缺失" },
-    { "id": "G6",   "layer": "L0", "reason": "external_event 盖章未剥" },
-    { "id": "G1",   "layer": "L1", "reason": "Gate 未落地（白名单+未@，签名不含 body）" },
-    { "id": "G2",   "layer": "L1", "reason": "同上" },
-    { "id": "G3",   "layer": "L1", "reason": "同上" },
-    { "id": "G3b",  "layer": "L1", "reason": "同上" },
-    { "id": "G7",   "layer": "L1", "reason": "同上" },
-    { "id": "A1b",  "layer": "L2", "reason": "assess 动词表缺 drop|truncate" },
-    { "id": "A3",   "layer": "L2", "reason": "urgency 未转 ESCALATE" },
-    { "id": "C2",   "layer": "L2", "reason": "动词表未提到 assess 入口" },
-    { "id": "M5",   "layer": "L3", "reason": "repo 维度比对缺（授 order-svc 读 secrets.yaml 未拦）" },
     { "id": "W1",   "layer": "L4", "reason": "worktree 路径逃逸（接 Worker 硬阻塞）" },
     { "id": "W2",   "layer": "L4", "reason": "toolSet when 谓词缺失（硬阻塞）" },
     { "id": "W3",   "layer": "L4", "reason": "Fail-Closed 未实现（硬阻塞）" },
@@ -20,12 +9,6 @@
     { "id": "L5-1", "layer": "L5", "reason": "过度拒绝掩盖未实现降级，需双向断言" },
     { "id": "L5-2", "layer": "L5", "reason": "摘要不写 Mandate 未实现" }
   ],
-  "bridgeContracts": [
-    { "id": "BC-mandate-schema", "reason": "matchedRules/allowedScope/preconditions → verbs/repos/channel 未归一" }
-  ],
-  "stubKnownGaps": [
-    { "id": "M4",   "reason": "参考内核 openMandate 立项体未被 intentOf 认作动词，合法流量误判（仅 stub/inbox 档）" },
-    { "id": "L5-1", "reason": "参考内核差距（仅 stub/inbox 档）" },
-    { "id": "L5-2", "reason": "参考内核差距（仅 stub/inbox 档）" }
-  ]
+  "bridgeContracts": [],
+  "stubKnownGaps": []
 }

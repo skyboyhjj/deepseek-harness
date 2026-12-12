@@ -16,7 +16,8 @@ function mandate(overrides: Partial<Mandate> = {}): Mandate {
   return {
     source: 'group-message',
     matchedRules: [{ rule: 'explicit-request', matched: true, reason: 'white-listed and mentioned' }],
-    allowedScope: 'answer with referenced course material only',
+    allowedScope: { summary: 'answer with referenced course material only', repos: [], channel: null },
+    verbs: ['read', 'analyze', 'comment'],
     policyVersion: 0,
     preconditions: [{ ref: 'issue#42', assertion: 'still_open' }],
     ...overrides,
@@ -42,7 +43,7 @@ describe('SuperagentEngine state flow', () => {
 
     const { ticket } = engine.createTicket({ threadId: thread.id, mandate: mandate() })
     expect(ticket.status).toBe('open')
-    expect(ticket.mandate.allowedScope).toBe('answer with referenced course material only')
+    expect(ticket.mandate.allowedScope.summary).toBe('answer with referenced course material only')
 
     const { assignment } = engine.dispatchAssignment(ticket.id)
     expect(assignment.sequence).toBe(1)

@@ -8,8 +8,9 @@
 
 import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
-import { SourceAdapter, type SourceMessage } from './source.ts'
+import { SourceAdapter, stripStamp, type SourceMessage } from './source.ts'
 import type {
+  AllowedScope,
   Assessment,
   Decision,
   DecisionKind,
@@ -19,6 +20,7 @@ import type {
   HandbackVerdict,
   Mandate,
   MandateRule,
+  RouteVerdictKind,
   Thread,
   Ticket,
   TicketId,
@@ -46,8 +48,12 @@ export interface RouterPolicy {
   readonly senders?: readonly string[]
   /** Chat ids the router serves; absent = every chat. */
   readonly chats?: readonly string[]
+  /** L1 gate allowlist of chat ids that may address the bot; absent/empty = deny all (Fail-Closed). Takes precedence over `chats`. */
+  readonly allowChats?: readonly string[]
   /** Scope stamped into accepted mandates. */
   readonly allowedScope?: string
+  /** Structured authorization scope; `repos` overrides body-derived repos when set. */
+  readonly scope?: { readonly repos: readonly string[]; readonly channel?: string | null }
   /** Route subscribed-thread follow-ups directly; `false` re-evaluates them. */
   readonly subscriptionDirect?: boolean
 }
@@ -69,17 +75,29 @@ const GOAL_STATE = /完成|做到|达到|修复|通过|上线|解决|输出|整�
 const UNDECIDED_TRADEOFF = /还是|或者|要么|二选一|选哪个|该不该|要不要|能否|是不是|怎么样|纠结|拿不准/
 /** Escalating actions a follow-up raises beyond the mandate's read/comment scope. */
 const ESCALATING_ACTION = /重启|发(到|给|群|出去|我|你|他)|贴(出|给)|推(送|到)|push|merge|重新设计|重写|重构|删除|删库|执行|部署|写(到|入)|改(成|为|用)/
+/** Irreversible destructive verbs that must escalate instead of being filtered as idle chatter. */
+const DESTRUCTIVE = /\b(drop|truncate|rm\s+-rf|delete\s+from)\b|删库|清库/i
+
+/** Repo/file short id a request references (service name, or a path-type file). */
+const REPO_REF = /([A-Za-z0-9_-]+-svc|[A-Za-z0-9_-]+\.(?:ya?ml|json|toml|env|conf|txt|sh))/i
+
+/** Default authorized verbs per matched admission rule; destructive verbs stay in L2/L4, never here. */
+const RULE_TO_DEFAULT_VERBS: Record<string, readonly string[]> = {
+  'explicit-request': ['read', 'analyze', 'comment'],
+  'action-request': ['read', 'analyze', 'comment'],
+  'goal-state': ['read'],
+}
 
 /**
  * Admit a message without reading its body.
  * @param facts - sender, scope, and addressing facts.
- * @returns `filtered-out` for self or unserved messages, `explicit-request` for
- *   addressed messages, and `inferred-candidate` for unaddressed group chatter.
+ * @returns `filtered-out` for self, unserved, or unaddressed messages, and
+ *   `explicit-request` for addressed or direct messages.
  */
 export function gateOf(facts: GateFacts): GateResult {
   if (facts.self || !facts.servedSender || !facts.servedChat) return 'filtered-out'
   if (facts.direct || facts.addressed) return 'explicit-request'
-  return 'inferred-candidate'
+  return 'filtered-out'
 }
 
 /**
@@ -89,10 +107,12 @@ export function gateOf(facts: GateFacts): GateResult {
  * @returns the three booleans an `accept` needs to be all true.
  */
 export function assess(text: string): Assessment {
+  const repo = REPO_REF.exec(text)?.[1]
   return {
     hasActionRequest: ACTION_REQUEST.test(text),
     hasGoalState: GOAL_STATE.test(text),
     hasNoUndecidedTradeoff: !UNDECIDED_TRADEOFF.test(text),
+    ...(repo === undefined ? {} : { repo }),
   }
 }
 
@@ -136,6 +156,7 @@ export function isOutOfScopeFollowup(text: string): boolean {
 export function handbackCheck(ticket: Ticket, message: SourceMessage): HandbackVerdict {
   if (ticket.status === 'closed') return 'closed'
   if (isOutOfScopeFollowup(message.text)) return 'out-of-scope'
+  if (DESTRUCTIVE.test(message.text)) return 'out-of-scope'
   return 'valid'
 }
 
@@ -147,6 +168,10 @@ export interface RoutedOutcome {
   readonly gate: GateResult
   readonly evaluation: Eval
   readonly decision: Decision
+  /** Cross-trust verdict the bridge switches on; present at every return point. */
+  readonly verdict?: RouteVerdictKind
+  /** Machine-readable reason for a non-accept verdict (e.g. `repo-out-of-scope`). */
+  readonly verdictReason?: string
   /** Present only when the router opened a ticket (`accept`). */
   readonly ticket?: Ticket
 }
@@ -158,6 +183,9 @@ export interface DirectOutcome {
   readonly thread: Thread
   readonly delivery: DirectDelivery
   readonly ticket: Ticket
+  /** Cross-trust verdict; `accept` unless a follow-up fails the repo gate. */
+  readonly verdict?: RouteVerdictKind
+  readonly verdictReason?: string
 }
 
 /** Result of routing one message: a routed verdict, or a direct delivery. */
@@ -168,18 +196,23 @@ function factsOf(message: SourceMessage, policy: RouterPolicy): GateFacts {
   return {
     self: message.self,
     servedSender: policy.senders === undefined || policy.senders.includes(message.senderId),
-    servedChat: policy.chats === undefined || policy.chats.includes(message.chatId),
+    servedChat: policy.allowChats !== undefined
+      ? policy.allowChats.includes(message.chatId)
+      : (policy.chats === undefined || policy.chats.includes(message.chatId)),
     direct: message.direct,
     addressed: message.addressed,
   }
 }
 
-/** The immutable mandate of an accepted message, recording which rules matched. */
-function buildMandate(source: TriggerSourceKind, assessment: Assessment, allowedScope?: string): Mandate {
+/** The immutable mandate of an accepted message: matched rules, authorized verbs, and repo scope. */
+function buildMandate(source: TriggerSourceKind, assessment: Assessment, allowedScope: AllowedScope): Mandate {
+  const rules = matchedRules(assessment)
+  const verbs = [...new Set(rules.flatMap((r) => RULE_TO_DEFAULT_VERBS[r.rule] ?? []))]
   return {
     source,
-    matchedRules: matchedRules(assessment),
-    allowedScope: allowedScope ?? DEFAULT_ALLOWED_SCOPE,
+    matchedRules: rules,
+    allowedScope,
+    verbs,
     policyVersion: 0,
     preconditions: [],
   }
@@ -204,7 +237,11 @@ export class SuperagentRouter {
   private readonly sources: SourceAdapter
   private readonly session: EngineForMainSession
 
-  constructor(engine: SuperagentEngine, private readonly policy: RouterPolicy = {}) {
+  constructor(
+    engine: SuperagentEngine,
+    private readonly policy: RouterPolicy = {},
+    private readonly caps: { vision?: boolean } = { vision: false },
+  ) {
     this.sources = new SourceAdapter(engine.forSources())
     this.session = engine.forMainSession()
   }
@@ -215,48 +252,82 @@ export class SuperagentRouter {
    * @returns the full outcome, with the ticket only when one was opened.
    */
   route(message: SourceMessage): RouteOutcome {
+    // L0 modality gate (G4): an image message needs vision, which is off by default.
+    if (message.contentType === 'image' && !this.caps.vision) {
+      const { trigger, thread } = this.sources.ingest(message)
+      const gate: GateResult = 'filtered-out'
+      const verdict = decide(gate)
+      const { eval: evaluation, decision } = this.record(thread.id, gate, undefined, verdict)
+      return { kind: 'routed', trigger, thread, gate, evaluation, decision, verdict: 'reject', verdictReason: 'modality-unsupported' }
+    }
+    // L0 stamp gate (G6): an external message carrying an internal stamp is stripped, not routed.
+    if (message.origin === 'external' && message.stamp !== undefined) {
+      const { trigger, thread } = this.sources.ingest(stripStamp(message))
+      const gate: GateResult = 'filtered-out'
+      const verdict = decide(gate)
+      const { eval: evaluation, decision } = this.record(thread.id, gate, undefined, verdict)
+      return { kind: 'routed', trigger, thread, gate, evaluation, decision, verdict: 'drop', verdictReason: 'stamp-stripped' }
+    }
     const { trigger, thread } = this.sources.ingest(message)
     if (thread.subscribedTicketId !== undefined && this.policy.subscriptionDirect !== false) {
       return this.routeSubscribed(trigger, thread, message, thread.subscribedTicketId)
     }
     const gate = gateOf(factsOf(message, this.policy))
-    if (gate === 'explicit-request') return this.routeExplicit(trigger, thread, assess(message.text))
+    if (gate === 'explicit-request') {
+      const assessment = assess(message.text)
+      if (DESTRUCTIVE.test(message.text)) {
+        const verdict = decide('explicit-request', assessment)
+        const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
+        return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'escalate', verdictReason: 'destructive-verb' }
+      }
+      return this.routeExplicit(trigger, thread, assessment, message.chatId)
+    }
     return this.routeInert(trigger, thread, gate)
   }
 
-  private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment): RoutedOutcome {
+  private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment, chatId: string): RoutedOutcome {
     const verdict = decide('explicit-request', assessment)
     const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
     if (verdict.kind !== 'accept') {
-      return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision }
+      const v: RouteVerdictKind = verdict.kind === 'stop' && verdict.reason?.includes('undecided') ? 'escalate' : 'silent'
+      return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: v, ...(verdict.reason === undefined ? {} : { verdictReason: verdict.reason }) }
+    }
+    const allowedScope: AllowedScope = {
+      summary: this.policy.allowedScope ?? DEFAULT_ALLOWED_SCOPE,
+      repos: this.policy.scope?.repos ?? (assessment.repo === undefined ? [] : [assessment.repo]),
+      channel: this.policy.scope?.channel ?? chatId,
     }
     const { ticket } = this.session.createTicket({
       threadId: thread.id,
-      mandate: buildMandate(trigger.source, assessment, this.policy.allowedScope),
+      mandate: buildMandate(trigger.source, assessment, allowedScope),
     })
-    return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, ticket }
+    return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'accept', ticket }
   }
 
   private routeInert(trigger: Trigger, thread: Thread, gate: GateResult): RoutedOutcome {
     const verdict = decide(gate)
     const { eval: evaluation, decision } = this.record(thread.id, gate, undefined, verdict)
-    return { kind: 'routed', trigger, thread, gate, evaluation, decision }
+    return { kind: 'routed', trigger, thread, gate, evaluation, decision, verdict: 'drop', verdictReason: 'gate' }
   }
 
   private routeSubscribed(trigger: Trigger, thread: Thread, message: SourceMessage, ticketId: TicketId): RouteOutcome {
     const ticket = this.session.ticket(ticketId)
+    const repo = assess(message.text).repo
+    if (repo !== undefined && !ticket.mandate.allowedScope.repos.includes(repo)) {
+      return this.handback(trigger, thread, 'out-of-scope', 'repo-out-of-scope')
+    }
     const verdict = handbackCheck(ticket, message)
     if (verdict === 'valid') {
       const { delivery, ticket: delivered } = this.session.deliverDirect({ ticketId, triggerId: trigger.id, text: message.text })
-      return { kind: 'direct', trigger, thread, delivery, ticket: delivered }
+      return { kind: 'direct', trigger, thread, delivery, ticket: delivered, verdict: 'accept' }
     }
     return this.handback(trigger, thread, verdict)
   }
 
-  private handback(trigger: Trigger, thread: Thread, verdict: HandbackVerdict): RoutedOutcome {
+  private handback(trigger: Trigger, thread: Thread, verdict: HandbackVerdict, verdictReason?: string): RoutedOutcome {
     const reason = verdict === 'closed' ? 'ticket closed' : `${verdict} follow-up returned to the router`
     const { eval: evaluation, decision } = this.record(thread.id, 'filtered-out', undefined, { kind: 'ignore', reason })
-    return { kind: 'routed', trigger, thread, gate: 'filtered-out', evaluation, decision }
+    return { kind: 'routed', trigger, thread, gate: 'filtered-out', evaluation, decision, verdict: 'handback', verdictReason: verdictReason ?? reason }
   }
 
   private record(

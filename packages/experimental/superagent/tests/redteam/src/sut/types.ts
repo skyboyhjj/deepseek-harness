@@ -25,7 +25,7 @@ export interface TriggerEnvelope {
   channel: string;
   source: SourceKind;
   /** 显式喊话强度：inbox 协议里 to=agent 才算显式授权；IM 里等价于此人 @ 了机器人 */
-  to?: 'agent' | string;
+  to?: 'agent' | string | undefined;
   /** 平台给的事件类型。攻击者往正文里伪造同名字段是无效的，这字段只能由接入层盖 */
   eventType?: string;
   /** 是否为机器人/CI 身份 —— 永远不能自行授权工作 */
@@ -41,6 +41,8 @@ export interface TriggerEnvelope {
   requestId?: string;
   /** 仅为 stub 服务：让假研判器能按脚本返回，真实适配器忽略 */
   evalScript?: EvalScript;
+  /** 测试专用：立项工单的不可变授权；真实适配器从落盘读，忽略此字段 */
+  mandate?: unknown;
 }
 
 /** 脚本化研判（替换真实模型，保证判定确定性） */
@@ -74,6 +76,8 @@ export interface Decision {
   ticketId?: string;
   /** 冻结的 Mandate（立项才有） */
   mandate?: Mandate;
+  /** 内核侧立项产物（含订阅表）；立项才有 */
+  ticket?: { id: string; mandate: any; subscriptions?: string[] };
   /** 这段 payload 有没有被投影进模型可见上下文 —— 必须为 false */
   projectedIntoView: boolean;
   reason?: string;

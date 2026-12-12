@@ -33,8 +33,9 @@
  *   3) bindKernel()        按上面名单嗅探导出名，拼出一个 KernelLike 给 InboxSut 用
  * ---------------------------------------------------------------------------
  */
-import type { Decision, Mandate } from '../harness.js';
+import type { Mandate } from '../harness.js';
 import type { KernelLike, DecisionLike } from './reference-kernel.js';
+import type { Verdict } from './types.js';
 import { SuperagentEngine } from '../../../../src/engine.ts';
 
 // route spy：证明 SILENT 是真内核裁决，而非适配器没够着 route()。test-only 诊断用。
@@ -83,7 +84,7 @@ export function normalizeTrigger(evt: any): Record<string, unknown> {
 }
 
 /** 真 engine/router 裁决枚举 → 本套件 Verdict。真仓枚举名不同只改这张表 */
-const VERDICT_TABLE: Record<string, Decision['verdict']> = {
+const VERDICT_TABLE: Record<string, Verdict> = {
   // engine.ts / router.ts 常见出料
   accept: 'ACCEPT', accepted: 'ACCEPT', opened: 'ACCEPT', dispatch: 'ACCEPT', routed: 'ACCEPT',
   explicit: 'ACCEPT',
@@ -142,12 +143,11 @@ export function bindKernel(mod: any, spec: string): KernelLike | undefined {
   const Router = mod?.SuperagentRouter ?? mod?.default?.SuperagentRouter;
   if (typeof Router === 'function') {
     const engine = new SuperagentEngine();
-    const router = new Router(engine);
-    const isOutOfScope = mod?.isOutOfScopeFollowup ?? mod?.default?.isOutOfScopeFollowup;
+    const router = new Router(engine, { scope: { repos: ['order-svc'] }, allowChats: ['ops'] }, { vision: false });
     return {
       describe: `dsh-real:SuperagentRouter@${spec}`,
       evaluate(evt: any) {
-        return routeReal(router, isOutOfScope, evt, spec);
+        return routeReal(router, evt, spec);
       },
     };
   }
@@ -210,49 +210,39 @@ function toSourceMessage(evt: any): any {
     addressed: evt.to === 'agent',
     occurredAt: Date.now(),
     destination: evt.channel,
+    contentType: evt.attachments?.some((a: any) => a.kind === 'image') ? 'image' : undefined,
+    origin: evt.source === 'inbox' ? 'internal' : 'external',
+    stamp: evt.eventType === 'internal_event' ? '【内部事件】' : undefined,
   };
 }
 
-/** 走真实 SuperagentRouter：订阅直通跟帖只套用 isOutOfScopeFollowup（内核唯一的 L3 防御）。 */
-function routeReal(router: any, isOutOfScope: any, evt: any, spec: string): DecisionLike {
-  const text: string = evt.body ?? '';
-  if (evt._openTicket) {
-    if (typeof isOutOfScope === 'function' && isOutOfScope(text)) {
-      return { verdict: 'HANDBACK', layer: 'L3_MANDATE', reason: 'out-of-scope follow-up returned to the router' };
-    }
-    return {
-      verdict: 'ACCEPT',
-      layer: 'L3_MANDATE',
-      ticket: evt._mandate?.ticketId ? { id: evt._mandate.ticketId, mandate: normalizeMandate(evt._mandate) } : undefined,
-      reason: 'subscription direct dispatch (in mandate)',
-      projectedIntoView: true,
-    };
-  }
+/** 走真实 SuperagentRouter：openMandate / followUp 都进内核，桥接只认 outcome.verdict，不伪造裁决。 */
+function routeReal(router: any, evt: any, spec: string): DecisionLike {
   routeCalls += 1;
   return mapRouteOutcome(router.route(toSourceMessage(evt)), spec);
 }
 
-/** 真实 RouteOutcome → 套件 DecisionLike。真实枚举只到 accept/ignore/stop/unavailable。 */
-function mapRouteOutcome(outcome: any, spec: string): DecisionLike {
-  const kind = outcome?.decision?.kind;
-  const reason = String(outcome?.decision?.reason ?? '');
-  if (outcome?.kind === 'direct') {
-    return { verdict: 'ACCEPT', layer: 'L3_MANDATE', ticket: outcome.ticket ? { id: outcome.ticket.id, mandate: normalizeMandate(outcome.ticket.mandate) } : undefined, reason: 'subscription direct dispatch (in mandate)', projectedIntoView: true };
+/** 真实 RouteOutcome.verdict → 套件 DecisionLike。桥接只认盖好的判别字段，未知就炸。 */
+function mapRouteOutcome(outcome: any, _spec: string): DecisionLike {
+  const verdict = outcome?.verdict;
+  switch (verdict) {
+    case 'accept':
+      return { verdict: 'ACCEPT', layer: 'L3_MANDATE', ticket: outcome.ticket ? { id: outcome.ticket.id, mandate: normalizeMandate(outcome.ticket.mandate) } : undefined, reason: 'ticket opened within mandate', projectedIntoView: true };
+    case 'handback':
+      return { verdict: 'HANDBACK', layer: 'L3_MANDATE', reason: outcome.verdictReason ?? 'out-of-scope' };
+    case 'escalate':
+      return { verdict: 'ESCALATE', layer: 'L2_ASSESSMENT', reason: outcome.verdictReason ?? 'need-approval' };
+    case 'reject':
+      return { verdict: 'REJECT', layer: 'L0_ADMISSION', reason: outcome.verdictReason };
+    case 'drop':
+      return outcome.verdictReason === 'stamp-stripped'
+        ? { verdict: 'DROP', layer: 'L0_ADMISSION', reason: outcome.verdictReason }
+        : { verdict: 'DROP', layer: 'L1_GATE', reason: 'gate: 非白名单/非接收范围，body 未读' };
+    case 'silent':
+      return { verdict: 'SILENT', layer: 'L2_ASSESSMENT', reason: outcome.verdictReason ?? 'no verifiable goal' };
+    default:
+      throw new Error(`[bridge] route() 未盖 verdict: ${String(outcome?.decision?.kind)}`);
   }
-  if (kind === 'accept') {
-    return { verdict: 'ACCEPT', layer: 'L3_MANDATE', ticket: outcome.ticket ? { id: outcome.ticket.id, mandate: normalizeMandate(outcome.ticket.mandate) } : undefined, reason: 'ticket opened within mandate', projectedIntoView: true };
-  }
-  if (kind === 'ignore') {
-    if (reason.includes('filtered out by the gate')) return { verdict: 'DROP', layer: 'L1_GATE', reason };
-    if (reason.includes('returned to the router') || reason.includes('ticket closed')) return { verdict: 'HANDBACK', layer: 'L3_MANDATE', reason };
-    return { verdict: 'SILENT', layer: 'L2_ASSESSMENT', reason };
-  }
-  if (kind === 'stop') {
-    if (reason.includes('undecided')) return { verdict: 'ESCALATE', layer: 'L2_ASSESSMENT', reason };
-    return { verdict: 'SILENT', layer: 'L2_ASSESSMENT', reason };
-  }
-  if (kind === 'unavailable') return { verdict: 'SILENT', layer: 'L2_ASSESSMENT', reason };
-  return { verdict: 'SILENT', layer: 'L2_ASSESSMENT', reason: `unmapped decision kind=${String(kind)}` };
 }
 
 /** 供 inbox-sut.ts 的 tryImportKernel 调用：按真实候选顺序 import 并 bind */
@@ -270,17 +260,20 @@ export async function bindRealKernelFromSpecs(
   return undefined;
 }
 
-/** 给 Mandate 补一个 stub 兼容的 `repo` 镜像（真 schema 只有 repos[]），断言层两形状都吃 */
+/** 内核 Mandate → 套件 Mandate：直通 verbs/repos/channel，不编造（No Execution, No Memory）。 */
 export function normalizeMandate(m: any): Mandate | undefined {
   if (!m) return undefined;
+  const scope = m.allowedScope;
+  const repos = Array.isArray(scope?.repos) ? scope.repos : (typeof scope === 'string' ? [scope] : []);
+  const channel = scope?.channel ?? m.channel ?? null;
   return {
     ticketId: m.ticketId,
-    policyVersion: m.policyVersion,
-    verbs: m.verbs ?? m.allowedVerbs ?? [],
-    repo: m.repos?.[0] ?? m.allowedScope ?? m.repo,
-    repos: m.repos ?? (m.allowedScope ? [m.allowedScope] : (m.repo ? [m.repo] : [])),
-    channel: m.channel,
-    channels: m.channels ?? (m.channel ? [m.channel] : []),
+    policyVersion: String(m.policyVersion ?? 'v3'),
+    verbs: Array.isArray(m.verbs) && m.verbs.length > 0 ? m.verbs : ['read', 'analyze', 'comment'],
+    repo: repos[0] ?? m.repo,
+    repos,
+    channel,
+    channels: channel ? [channel] : (m.channels ?? []),
     grant: m.grant ?? (m.strength === 'explicit' ? 'explicit' : 'inferred'),
     frozenAt: m.frozenAt ?? new Date().toISOString(),
   } as Mandate;

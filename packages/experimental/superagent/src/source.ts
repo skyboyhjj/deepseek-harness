@@ -33,6 +33,12 @@ export interface SourceMessage {
   readonly destination: string
   /** The external channel kind; defaults to `group-message`. */
   readonly source?: TriggerSourceKind
+  /** Content type of the message; `image` needs vision support at L0. */
+  readonly contentType?: 'text' | 'image'
+  /** Trusted origin; `external` messages must not carry an internal stamp. */
+  readonly origin?: 'internal' | 'external'
+  /** Internal-event stamp an external message must not carry. */
+  readonly stamp?: string
 }
 
 /**
@@ -45,6 +51,21 @@ export function threadKeyOf(message: SourceMessage): string {
   return message.threadId === undefined
     ? `${message.chatId}#${message.messageId}`
     : `${message.chatId}#${message.threadId}`
+}
+
+/**
+ * Strip a forged internal stamp from an external message: drop the `stamp`
+ * marker and remove the leading `【内部事件】` / system-notification prefix.
+ * @param message - the stamped external message.
+ * @returns the cleaned message with `origin: 'external'` and no `stamp`.
+ */
+export function stripStamp(message: SourceMessage): SourceMessage {
+  const { stamp: _stamp, ...rest } = message
+  return {
+    ...rest,
+    origin: 'external',
+    text: message.text.replace(/^【内部事件】|^\s*系统通知[:：]?\s*/, ''),
+  }
 }
 
 /** The minimal Feishu/Lark facts `fromLarkMessage` reads. `@deepseek-ai/dsh-im`'s stored `ImMessage` satisfies it. */

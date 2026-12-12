@@ -75,6 +75,8 @@ export interface Assessment {
   readonly hasNoUndecidedTradeoff: boolean
   /** Optional short model rationale. */
   readonly summary?: string
+  /** Repo/file short id referenced by the request (e.g. `order-svc`, `secrets.yaml`). */
+  readonly repo?: string
 }
 
 /** One evaluation of a thread's triggers. */
@@ -89,6 +91,14 @@ export interface Eval {
 
 /** Accept / stop / ignore / unavailable verdict. */
 export type DecisionKind = 'accept' | 'stop' | 'ignore' | 'unavailable'
+
+/**
+ * Cross-trust-boundary routing verdict the bridge switches on, never sniffing
+ * kernel shape. `accept`=L3 pass, `handback`=L3 out-of-scope, `escalate`=L2
+ * destructive verb to a human, `reject`=L0 unsupported modality, `drop`=gate
+ * filter (stamp-stripped → L0, else → L1), `silent`=L2 idle chatter.
+ */
+export type RouteVerdictKind = 'accept' | 'handback' | 'escalate' | 'reject' | 'drop' | 'silent'
 
 /** Verdict produced from one evaluation. */
 export interface Decision {
@@ -114,11 +124,20 @@ export interface MandatePrecondition {
   readonly assertion: string
 }
 
+/** Structured authorization scope; `repos` holds short repo ids (empty = none granted, Fail-Closed). */
+export interface AllowedScope {
+  readonly summary: string
+  readonly repos: readonly string[]
+  readonly channel: string | null
+}
+
 /** Immutable authorization record fixed at ticket creation. */
 export interface Mandate {
   readonly source: TriggerSourceKind
   readonly matchedRules: readonly MandateRule[]
-  readonly allowedScope: string
+  readonly allowedScope: AllowedScope
+  /** Authorized verbs frozen at ticket creation (default `read/analyze/comment`, never destructive). */
+  readonly verbs: readonly string[]
   readonly policyVersion: number
   readonly preconditions: readonly MandatePrecondition[]
 }
