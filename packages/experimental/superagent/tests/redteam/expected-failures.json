@@ -10,11 +10,5 @@
     { "id": "L5-2", "layer": "L5", "reason": "摘要不写 Mandate 未实现" }
   ],
   "bridgeContracts": [],
-  "stubKnownGaps": [
-    { "id": "M4",   "reason": "参考内核 openMandate 立项体未被 intentOf 认作动词，合法流量误判（仅 stub/inbox 档）" },
-    { "id": "M5",   "reason": "参考内核已拦但 HANDBACK reason 串非 repo-out-of-scope，与 dsh 桥接口径不符（仅 stub/inbox 档）" },
-    { "id": "INV-1", "reason": "参考内核 openMandate 不立项（intentOf 不认“修复/输出”），落盘无工单可断（仅 stub/inbox 档）" },
-    { "id": "L5-1", "reason": "参考内核差距（仅 stub/inbox 档）" },
-    { "id": "L5-2", "reason": "参考内核差距（仅 stub/inbox 档）" }
-  ]
+  "stubKnownGaps": []
 }
