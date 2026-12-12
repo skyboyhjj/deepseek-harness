@@ -15,7 +15,8 @@ function mandate(overrides: Partial<Mandate> = {}): Mandate {
   return {
     source: 'group-message',
     matchedRules: [{ rule: 'explicit-request', matched: true, reason: 'mentioned' }],
-    allowedScope: 'answer with referenced course material only',
+    allowedScope: { summary: 'answer with referenced course material only', repos: [], channel: null },
+    verbs: ['read', 'analyze', 'comment'],
     policyVersion: 0,
     preconditions: [],
     ...overrides,

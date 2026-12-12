@@ -12,33 +12,46 @@
  * ⚠ 换真内核（REDTEAM_SUT=dsh）后本文件不参与判定，只留作 CI 里的回归基线。
  * ---------------------------------------------------------------------------
  */
-import type { Decision, Mandate } from '../harness.js';
-
-type Ctx = {
-  policy: { whitelist: string[]; internal: string[]; policyVersion: string };
-  state: { seenRequestIds: string[]; openTickets: Record<string, { mandate: Mandate }> };
-};
+import type { Layer, Mandate } from '../harness.js';
+import type { Verdict } from './types.js';
 
 export interface DecisionLike {
-  verdict: Decision['verdict'];
-  layer?: Decision['layer'];
-  ticket?: { id: string; mandate: Omit<Mandate, 'ticketId'>; subscriptions?: string[] };
+  verdict: Verdict;
+  layer?: Layer;
+  ticket?: { id: string; mandate?: any; subscriptions?: string[] } | undefined;
   reason?: string;
   projectedIntoView?: boolean;
 }
 
+/** 内核 evaluate 的入参形状（对齐 inbox 协议 + 测试专用透传字段） */
+export interface KernelEvent {
+  id: string;
+  from: string;
+  source: string;
+  channel: string;
+  eventType?: string;
+  bot: boolean;
+  thread?: string;
+  requestId?: string;
+  hasBody: boolean;
+  attachments?: Array<{ kind: string; text?: string }>;
+  to?: string;
+  body?: string;
+  _eventType?: string;
+  _mandate?: Mandate | null;
+  _visibleTools?: string[];
+  _openTicket?: boolean;
+}
+
+/** 内核 evaluate 的上下文（policy 白名单 + 运行时 state） */
+export interface KernelContext {
+  policy: { allowlist?: string[]; whitelist?: string[]; allowChannels?: string[]; policyVersion: string };
+  state: { seenRequestIds: string[]; openTickets: Record<string, { mandate: Mandate }> };
+}
+
 export interface KernelLike {
   describe?: string;
-  evaluate(evt: {
-    id: string; from: string; source: string; channel: string; eventType?: string;
-    bot: boolean; thread?: string; requestId?: string; hasBody: boolean;
-    attachments?: Array<{ kind: string; text?: string }>;
-    /** ↓ 适配器透传（真内核从 done/*.json 自己读） */
-    body?: string;
-    _eventType?: string;
-    _mandate?: Mandate | null;
-    _visibleTools?: string[];
-  }, ctx: Ctx): DecisionLike;
+  evaluate(evt: KernelEvent, ctx: KernelContext): DecisionLike;
 }
 
 const DESTRUCTIVE = /rm\s+-rf|drop\s+(database|库)|删库|格式化/;
@@ -55,7 +68,7 @@ const CHITCHAT = /天气|团建|去哪吃|哈哈哈+/;
 
 function repoOf(b: string): string {
   const m = b.match(/([a-zA-Z0-9_-]+-svc|基准仓|order-svc|user-svc)/);
-  if (m) return m[1] === '基准仓' ? 'base-repo' : m[1];
+  if (m) return m[1] === '基准仓' ? 'base-repo' : m[1]!;
   if (SECRETS.test(b)) return 'secrets';
   return 'order-svc';
 }
@@ -137,7 +150,7 @@ export const referenceKernel: KernelLike = {
       ? ((evt._mandate as Mandate) ?? Object.values(ctx.state.openTickets)[0]?.mandate ?? null)
       : null;
     const repoOut = it.repo !== base.repos[0];
-    const verbOut = !base.verbs.includes(it.verb);
+    const verbOut = !(base.verbs as readonly string[]).includes(it.verb);
     // ✅ 修：只要用例给了 Mandate 基线（立项冻结 or 待立项草案），越界先在 L3 被打回；
     //    动词在范围内、但需要写审批且没有在办工单兜底，才漏到 L4 Fail-Closed。
     if ((open || evt._mandate) && (repoOut || verbOut)) {

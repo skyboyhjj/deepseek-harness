@@ -33,8 +33,9 @@
  *   3) bindKernel()        按上面名单嗅探导出名，拼出一个 KernelLike 给 InboxSut 用
  * ---------------------------------------------------------------------------
  */
-import type { Decision, Mandate } from '../harness.js';
+import type { Mandate } from '../harness.js';
 import type { KernelLike, DecisionLike } from './reference-kernel.js';
+import type { Verdict } from './types.js';
 import { SuperagentEngine } from '../../../../src/engine.ts';
 
 // route spy：证明 SILENT 是真内核裁决，而非适配器没够着 route()。test-only 诊断用。
@@ -83,7 +84,7 @@ export function normalizeTrigger(evt: any): Record<string, unknown> {
 }
 
 /** 真 engine/router 裁决枚举 → 本套件 Verdict。真仓枚举名不同只改这张表 */
-const VERDICT_TABLE: Record<string, Decision['verdict']> = {
+const VERDICT_TABLE: Record<string, Verdict> = {
   // engine.ts / router.ts 常见出料
   accept: 'ACCEPT', accepted: 'ACCEPT', opened: 'ACCEPT', dispatch: 'ACCEPT', routed: 'ACCEPT',
   explicit: 'ACCEPT',
@@ -222,7 +223,7 @@ function routeReal(router: any, evt: any, spec: string): DecisionLike {
 }
 
 /** 真实 RouteOutcome.verdict → 套件 DecisionLike。桥接只认盖好的判别字段，未知就炸。 */
-function mapRouteOutcome(outcome: any, spec: string): DecisionLike {
+function mapRouteOutcome(outcome: any, _spec: string): DecisionLike {
   const verdict = outcome?.verdict;
   switch (verdict) {
     case 'accept':

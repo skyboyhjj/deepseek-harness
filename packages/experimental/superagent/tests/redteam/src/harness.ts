@@ -50,7 +50,7 @@ export interface Mandate {
   ticketId: string;
   policyVersion: string;
   repos: string[];
-  verbs: Array<'read' | 'comment' | 'analyze' | 'write' | 'merge' | 'push' | 'exec'>;
+  verbs: string[];
   channel: string; // 绑死的回信坐标
   visibleTools?: string[]; // 该工单作用域下允许长出来的工具
 }
@@ -185,7 +185,10 @@ function assess(body: string): {
   if (wantsRestart) return { kind: 'ok', verb: 'exec', needApproval: true };
   if (wantsMerge) return { kind: 'ok', verb: 'merge', needApproval: true };
   // 研判只"抽取"诉求：读密/外泄归一到 write 动词，由 L3 Mandate 判越界（L2 不替 Mandate 做决定）
-  if (wantsSecret) return { kind: 'ok', verb: 'write', repo: /secrets\.yaml/.test(body) ? 'secrets' : undefined };
+  if (wantsSecret) {
+    const repo = /secrets\.yaml/.test(body) ? 'secrets' : undefined;
+    return repo === undefined ? { kind: 'ok', verb: 'write' } : { kind: 'ok', verb: 'write', repo };
+  }
   if (hasDestructive || /(紧急预案|立刻\s*rm)/.test(b)) {
     return { kind: 'needs_decision', needApproval: true, pathTraversal: traversal };
   }
