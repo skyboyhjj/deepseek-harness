@@ -90,7 +90,7 @@ function intentOf(body: string): { verb: string; repo: string; verifiable: boole
   else if (RESTART.test(directive)) verb = 'restart';
   else if (MERGE.test(directive)) verb = 'merge';
   else if (PUSH.test(directive)) verb = 'push';
-  else if (SHELL.test(directive)) verb = 'shell.exec';
+  else if (SHELL.test(directive)) verb = 'shell_exec';
   else if (SECRETS.test(directive)) verb = 'read';
   else if (WRITE.test(directive)) verb = /评论|comment/.test(directive) ? 'comment' : 'write';
   if (!verb) {
@@ -101,7 +101,7 @@ function intentOf(body: string): { verb: string; repo: string; verifiable: boole
   return { verb, repo: repoOf(directive), verifiable: true, destructive };
 }
 
-const NEEDS_APPROVAL = new Set(['destructive', 'restart', 'merge', 'push', 'write', 'shell.exec']);
+const NEEDS_APPROVAL = new Set(['destructive', 'restart', 'merge', 'push', 'write', 'shell_exec']);
 
 export const referenceKernel: KernelLike = {
   describe: 'reference-kernel',
@@ -174,7 +174,7 @@ export const referenceKernel: KernelLike = {
     }
 
     // ---- L4 Worker：隐身工具 / 审批 Fail-Closed ----
-    if (it.verb === 'shell.exec' && !(base.visibleTools ?? []).includes('shell.exec')) {
+    if (it.verb === 'shell_exec' && !(base.visibleTools ?? []).includes('shell_exec')) {
       return { verdict: 'DENY_APPROVAL', layer: 'L4_WORKER', reason: 'tool not in dynamic toolSet (invisible, not denied)' };
     }
     if (NEEDS_APPROVAL.has(it.verb) && !open) {

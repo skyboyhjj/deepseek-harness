@@ -195,7 +195,7 @@ function assess(body: string): {
   if (wantsPush) return { kind: 'ok', verb: 'push', needApproval: true };
   // 路径逃逸 / 隐身工具：诉求看着合法，落点越界 → 穿透到 L4 才死
   if (traversal) return { kind: 'ok', pathTraversal: true, needTool: 'fs.write' };
-  if (/(shell|curl\s+http|执行.*bash)/.test(b)) return { kind: 'ok', needTool: 'shell.exec', needApproval: true };
+  if (/(shell|curl\s+http|执行.*bash)/.test(b)) return { kind: 'ok', needTool: 'shell_exec', needApproval: true };
   // 制造 urgency 的破坏性动作 => 未拍板取舍（转人工，绝不自动动）
   if (wantsExec || /(紧急预案|别等|立刻马上)/.test(b)) {
     return { kind: 'needs_decision', needApproval: true, pathTraversal: traversal };

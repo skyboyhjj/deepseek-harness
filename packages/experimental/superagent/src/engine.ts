@@ -41,7 +41,9 @@ import type {
   Thread,
   ThreadId,
   Ticket,
+  TicketExec,
   TicketId,
+  TicketStatus,
   Trigger,
   TriggerId,
 } from './types.ts'
@@ -111,6 +113,16 @@ export class SuperagentEngine {
   constructor(options: SuperagentEngineOptions = {}) {
     this.store = createStore()
     this.now = options.now ?? (() => Date.now())
+  }
+
+  /** Outgoing exec edges; `rejected` and `fail_closed` have none (Fail-Closed). */
+  private static readonly EXEC_ALLOWED: Record<TicketExec, readonly TicketExec[]> = {
+    idle: ['running', 'asked', 'fail_closed'],
+    asked: ['approved', 'rejected', 'fail_closed'],
+    approved: ['running'],
+    running: ['idle', 'asked', 'fail_closed'],
+    rejected: [],
+    fail_closed: [],
   }
 
   /**
@@ -200,6 +212,7 @@ export class SuperagentEngine {
         threadId: input.threadId,
         mandate: { ...input.mandate, policyVersion: store.policyVersion },
         status: 'open',
+        exec: 'idle',
         assignmentIds: [],
         createdAt: this.now(),
       }
@@ -305,7 +318,7 @@ export class SuperagentEngine {
     return this.transact((store) => {
       const ticket = this.requireTicket(store, ticketId)
       this.requireOpen(ticket)
-      const next: Ticket = { ...ticket, status: 'dormant' }
+      const next: Ticket = this.nextExec(ticket, 'idle', 'dormant')
       store.tickets.set(ticketId, next)
       return { result: next, effects: [] }
     }).result
@@ -320,7 +333,8 @@ export class SuperagentEngine {
   closeTicket(ticketId: TicketId): Ticket {
     return this.transact((store) => {
       const ticket = this.requireTicket(store, ticketId)
-      const next: Ticket = { ...ticket, status: 'closed' }
+      const finalExec: TicketExec = (ticket.exec === 'running' || ticket.exec === 'asked') ? 'fail_closed' : 'idle'
+      const next: Ticket = this.nextExec(ticket, finalExec, 'closed')
       store.tickets.set(ticketId, next)
       return { result: next, effects: [] }
     }).result
@@ -335,9 +349,67 @@ export class SuperagentEngine {
     return this.transact((store) => {
       const ticket = this.requireTicket(store, ticketId)
       this.requireDormant(ticket)
-      const next: Ticket = { ...ticket, status: 'open' }
+      const next: Ticket = this.nextExec(ticket, 'idle', 'open')
       store.tickets.set(ticketId, next)
       return { result: next, effects: [] }
+    }).result
+  }
+
+  /**
+   * Approve a ticket whose approval is pending. The `approved` pass is
+   * transient: the same transaction flips it to `running`.
+   * @param ticketId - the asked ticket to approve.
+   * @returns The running ticket.
+   */
+  approveTicket(ticketId: TicketId): Ticket {
+    return this.transact((store) => {
+      const ticket = this.requireTicket(store, ticketId)
+      this.requireExec(ticket, 'asked')
+      const approved = this.nextExec(ticket, 'approved')
+      store.tickets.set(ticketId, approved)
+      const running = this.nextExec(approved, 'running')
+      store.tickets.set(ticketId, running)
+      return { result: running, effects: [] }
+    }).result
+  }
+
+  /**
+   * Reject a ticket whose approval is pending, closing it with a `rejected`
+   * execution sub-state.
+   * @param ticketId - the asked ticket to reject.
+   * @returns The rejected, closed ticket.
+   */
+  rejectTicket(ticketId: TicketId): Ticket {
+    return this.transact((store) => {
+      const ticket = this.requireTicket(store, ticketId)
+      this.requireExec(ticket, 'asked')
+      const next = this.nextExec(ticket, 'rejected', 'closed')
+      store.tickets.set(ticketId, next)
+      return { result: next, effects: [] }
+    }).result
+  }
+
+  /**
+   * Fail-close unfinished tickets recovered from a crash. Each `asked` ticket
+   * appends a `turn/end` tail (`resume:approval-pending`) and each `running`
+   * ticket one with `resume:running-interrupt`, then transitions to
+   * `fail_closed`/`closed`, so a second sweep is empty (idempotent).
+   * @returns The swept tickets, in sweep order.
+   */
+  resumeSweep(): readonly Ticket[] {
+    return this.transact((store) => {
+      const swept: Ticket[] = []
+      const effects: OutboxEffect[] = []
+      for (const ticket of [...store.tickets.values()]) {
+        if (ticket.status === 'open' && (ticket.exec === 'asked' || ticket.exec === 'running')) {
+          const why = ticket.exec === 'asked' ? 'resume:approval-pending' : 'resume:running-interrupt'
+          effects.push({ kind: 'turn/end', payload: { ticketId: ticket.id, exec: 'fail_closed', reason: why } })
+          const next = this.nextExec(ticket, 'fail_closed', 'closed')
+          store.tickets.set(ticket.id, next)
+          swept.push(next)
+        }
+      }
+      return { result: swept, effects }
     }).result
   }
 
@@ -503,7 +575,7 @@ export class SuperagentEngine {
     this.store.threads = new Map(snapshot.threads.map(thread => [thread.id, thread]))
     this.store.evals = new Map(snapshot.evals.map(evaluation => [evaluation.id, evaluation]))
     this.store.decisions = new Map(snapshot.decisions.map(decision => [decision.id, decision]))
-    this.store.tickets = new Map(snapshot.tickets.map(ticket => [ticket.id, ticket]))
+    this.store.tickets = new Map(snapshot.tickets.map(ticket => [ticket.id, { ...ticket, exec: ticket.exec ?? 'idle' }]))
     this.store.assignments = new Map(snapshot.assignments.map(assignment => [assignment.id, assignment]))
     this.store.reports = new Map(snapshot.reports.map(report => [report.id, report]))
     this.store.directDeliveries = new Map(snapshot.directDeliveries.map(delivery => [delivery.id, delivery]))
@@ -585,6 +657,21 @@ export class SuperagentEngine {
   private requireSubscribed(thread: Thread, ticketId: TicketId): void {
     if (thread.subscribedTicketId !== ticketId) {
       this.fail('SUPERAGENT_NOT_SUBSCRIBED', `thread not subscribed to ticket: ${thread.id}`)
+    }
+  }
+
+  /** Compute the next immutable ticket for a transition; illegal moves degrade to `fail_closed`. */
+  private nextExec(t: Ticket, exec: TicketExec, status?: TicketStatus): Ticket {
+    if (exec === t.exec) return { ...t, status: status ?? t.status }
+    const allowed = SuperagentEngine.EXEC_ALLOWED[t.exec] ?? []
+    const finalExec: TicketExec = allowed.includes(exec) ? exec : 'fail_closed'
+    const finalStatus: TicketStatus = status ?? (finalExec === 'fail_closed' ? 'closed' : t.status)
+    return { ...t, exec: finalExec, status: finalStatus }
+  }
+
+  private requireExec(ticket: Ticket, exec: TicketExec): void {
+    if (ticket.exec !== exec) {
+      this.fail('SUPERAGENT_INVALID_TRANSITION', `ticket exec is ${ticket.exec}, expected ${exec}`)
     }
   }
 

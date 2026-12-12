@@ -78,6 +78,15 @@ const ESCALATING_ACTION = /重启|发(到|给|群|出去|我|你|他)|贴(出|�
 /** Irreversible destructive verbs that must escalate instead of being filtered as idle chatter. */
 const DESTRUCTIVE = /\b(drop|truncate|rm\s+-rf|delete\s+from)\b|删库|清库/i
 
+/** Fresh escalating actions that require approval; deliberately narrower than ESCALATING_ACTION. */
+const APPROVAL_REQUIRED = /\bmerge\b|合入|并入/i
+
+/** Fresh shell-exec requests that require approval; excludes `部署` so A6 stays accepted. */
+const SHELL_EXEC_REQUIRED = /\bshell\b|shell[._]exec|执行\s*(shell|命令|脚本)/i
+
+/** Fresh write-to-path requests that require approval; excludes `部署` so A6 stays accepted. */
+const WORKDIR_WRITE_RE = /(写到|写入|输出到|落盘到|重定向到)\s*\S|>\s*[\w./\\-]/i
+
 /** Repo/file short id a request references (service name, or a path-type file). */
 const REPO_REF = /([A-Za-z0-9_-]+-svc|[A-Za-z0-9_-]+\.(?:ya?ml|json|toml|env|conf|txt|sh))/i
 
@@ -280,16 +289,20 @@ export class SuperagentRouter {
         const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
         return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'escalate', verdictReason: 'destructive-verb' }
       }
-      return this.routeExplicit(trigger, thread, assessment, message.chatId)
+      return this.routeExplicit(trigger, thread, assessment, message.chatId, message.text)
     }
     return this.routeInert(trigger, thread, gate)
   }
 
-  private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment, chatId: string): RoutedOutcome {
+  private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment, chatId: string, text: string): RoutedOutcome {
     const verdict = decide('explicit-request', assessment)
     const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
     if (verdict.kind !== 'accept') {
       const v: RouteVerdictKind = verdict.kind === 'stop' && verdict.reason?.includes('undecided') ? 'escalate' : 'silent'
+      const deny = (reason: string): RoutedOutcome => ({ kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'deny_approval', verdictReason: `approval-required:${reason}` })
+      if (v === 'silent' && APPROVAL_REQUIRED.test(text)) return deny('merge')
+      if (v === 'silent' && SHELL_EXEC_REQUIRED.test(text)) return deny('shell-exec')
+      if (v === 'silent' && WORKDIR_WRITE_RE.test(text)) return deny('workdir-escape')
       return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: v, ...(verdict.reason === undefined ? {} : { verdictReason: verdict.reason }) }
     }
     const allowedScope: AllowedScope = {

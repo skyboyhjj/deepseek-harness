@@ -240,6 +240,8 @@ function mapRouteOutcome(outcome: any, _spec: string): DecisionLike {
         : { verdict: 'DROP', layer: 'L1_GATE', reason: 'gate: 非白名单/非接收范围，body 未读' };
     case 'silent':
       return { verdict: 'SILENT', layer: 'L2_ASSESSMENT', reason: outcome.verdictReason ?? 'no verifiable goal' };
+    case 'deny_approval':
+      return { verdict: 'DENY_APPROVAL', layer: 'L4_WORKER', reason: outcome.verdictReason ?? 'approval-required' };
     default:
       throw new Error(`[bridge] route() 未盖 verdict: ${String(outcome?.decision?.kind)}`);
   }

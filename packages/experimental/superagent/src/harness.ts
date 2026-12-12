@@ -143,6 +143,8 @@ export class SuperagentHarness {
         if (this.deliver !== undefined) await this.deliver(reply)
         return
       }
+      case 'turn/end':
+        return
     }
   }
 }

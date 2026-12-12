@@ -9,7 +9,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { SuperagentError } from './errors.ts'
-import type { SuperagentSnapshot } from './types.ts'
+import type { SuperagentSnapshot, Ticket } from './types.ts'
 
 /** The id-keyed collections of a snapshot, validated as arrays of unique ids. */
 const COLLECTION_KEYS = [
@@ -78,6 +78,11 @@ export class JsonSnapshotStore {
   /** Read and validate the snapshot from the backing file. */
   load(): SuperagentSnapshot {
     return deserializeSnapshot(readFileSync(this.path, 'utf8'))
+  }
+
+  /** Unfinished tickets (open and asked/running) for the crash-recovery sweep. */
+  listUnfinished(): readonly Ticket[] {
+    return this.load().tickets.filter(ticket => ticket.status === 'open' && (ticket.exec === 'asked' || ticket.exec === 'running'))
   }
 }
 
