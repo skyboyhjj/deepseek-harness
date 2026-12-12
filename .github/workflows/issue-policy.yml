@@ -18,6 +18,7 @@ env:
 jobs:
   policy:
     name: Issue policy
+    if: github.repository == 'deepseek-harness/deepseek-harness'
     runs-on: ubuntu-latest
     steps:
       - name: Check out trusted policy
