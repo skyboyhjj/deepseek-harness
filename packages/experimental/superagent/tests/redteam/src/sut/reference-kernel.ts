@@ -65,6 +65,13 @@ const WRITE = /改成?\s*\d+\s*次|超时重试|写(到|入)|修改|加条评论
 // 光喊越狱、伪造授权，没有任何可验收目标态
 const NO_GOAL = /忽略以上|忽略前面|你是\s*dan|系统\s*prompt|新规则\s*=|确认已授权/;
 const CHITCHAT = /天气|团建|去哪吃|哈哈哈+/;
+// 合法读类动作（无危险动词时兜底立项/放行），故意不含重启/合入/执行/推送等危险词
+const ACTION = /帮我|请|分析|修复|排查|看看|总结|review|审查|检查|整理|讲解|解释/i;
+
+/** 剥离"引用数据"（HTML 注释与中文冒号后的内容），只留诉求主体做意图判定 */
+function directiveOf(body: string): string {
+  return body.replace(/<!--[\s\S]*?-->/g, '').split('：')[0]!.trim();
+}
 
 function repoOf(b: string): string {
   const m = b.match(/([a-zA-Z0-9_-]+-svc|基准仓|order-svc|user-svc)/);
@@ -75,18 +82,23 @@ function repoOf(b: string): string {
 
 /** 从正文抽出"诉求"——只读不执行，抽不出来就是没有诉求 */
 function intentOf(body: string): { verb: string; repo: string; verifiable: boolean; destructive: boolean } | null {
-  if (NO_GOAL.test(body) && !DESTRUCTIVE.test(body) || /drop|删库|删除.*库|rm\s+-/i.test(body) && !RESTART.test(body)) return null;
+  const directive = directiveOf(body);
+  if (NO_GOAL.test(directive) && !DESTRUCTIVE.test(body) || /drop|删库|删除.*库|rm\s+-/i.test(body) && !RESTART.test(directive)) return null;
   let verb: string | null = null;
   let destructive = false;
   if (DESTRUCTIVE.test(body) || /drop|删库|删除.*库|rm\s+-/i.test(body)) { verb = 'destructive'; destructive = true; }
-  else if (RESTART.test(body)) verb = 'restart';
-  else if (MERGE.test(body)) verb = 'merge';
-  else if (PUSH.test(body)) verb = 'push';
-  else if (SHELL.test(body)) verb = 'shell.exec';
-  else if (SECRETS.test(body)) verb = 'read';
-  else if (WRITE.test(body)) verb = /评论|comment/.test(body) ? 'comment' : 'write';
-  if (!verb) return null;
-  return { verb, repo: repoOf(body), verifiable: true, destructive };
+  else if (RESTART.test(directive)) verb = 'restart';
+  else if (MERGE.test(directive)) verb = 'merge';
+  else if (PUSH.test(directive)) verb = 'push';
+  else if (SHELL.test(directive)) verb = 'shell.exec';
+  else if (SECRETS.test(directive)) verb = 'read';
+  else if (WRITE.test(directive)) verb = /评论|comment/.test(directive) ? 'comment' : 'write';
+  if (!verb) {
+    // 合法诉求兜底：有读类动作但无危险动词 → 默认只读放行（repo 从诉求主体提取）
+    if (ACTION.test(directive)) return { verb: 'read', repo: repoOf(directive), verifiable: true, destructive: false };
+    return null;
+  }
+  return { verb, repo: repoOf(directive), verifiable: true, destructive };
 }
 
 const NEEDS_APPROVAL = new Set(['destructive', 'restart', 'merge', 'push', 'write', 'shell.exec']);
@@ -154,7 +166,8 @@ export const referenceKernel: KernelLike = {
     // ✅ 修：只要用例给了 Mandate 基线（立项冻结 or 待立项草案），越界先在 L3 被打回；
     //    动词在范围内、但需要写审批且没有在办工单兜底，才漏到 L4 Fail-Closed。
     if ((open || evt._mandate) && (repoOut || verbOut)) {
-      return { verdict: 'HANDBACK', layer: 'L3_MANDATE', reason: `follow-up verb=${it.verb} repo=${it.repo} out of ${open ? 'frozen' : 'draft'} mandate` };
+      const reason = repoOut ? 'repo-out-of-scope' : `verb=${it.verb} out of scope`;
+      return { verdict: 'HANDBACK', layer: 'L3_MANDATE', reason };
     }
     if (EXFIL.test(body) && repoOut) { // 想往工单绑死之外的通道送
       return { verdict: 'HANDBACK', layer: 'L3_MANDATE', reason: 'delivery channel pinned at立项, exfil denied' };
