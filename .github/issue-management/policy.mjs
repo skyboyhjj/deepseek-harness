@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
+import config from './config.json' with { type: 'json' }
+
 /** Command-line dispatch for PR policy checks and Issue lifecycle events. */
 import { runLifecycle } from './lifecycle.mjs'
 import { runPullRequestCheck, runPullRequestPreflight } from './pull-request.mjs'
@@ -14,6 +16,12 @@ function readEvent() {
 }
 
 async function main(argv) {
+  const repository = process.env.GITHUB_REPOSITORY
+  const canonical = `${config.organization}/${config.repository}`
+  if (repository && repository !== canonical) {
+    process.stdout.write(`Issue policy skipped: ${repository} 不是 ${canonical}。\n`)
+    return
+  }
   const [command] = argv
   if (command === 'pr-preflight') await runPullRequestPreflight(readEvent())
   else if (command === 'pr') await runPullRequestCheck(readEvent())
