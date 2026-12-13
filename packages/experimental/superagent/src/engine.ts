@@ -41,6 +41,7 @@ import type {
   Thread,
   ThreadId,
   Ticket,
+  TicketClosedReason,
   TicketExec,
   TicketId,
   TicketStatus,
@@ -69,6 +70,8 @@ interface Store {
 /** Options controlling clock generation, injectable for tests. */
 export interface SuperagentEngineOptions {
   readonly now?: () => number
+  /** Called after a ticket enters `closed`, after the `turn/end` tail commits. */
+  readonly onTicketClosed?: (ticket: Ticket, reason: TicketClosedReason) => void
 }
 
 /** Execute one outbox effect; throws {@link RetryableError} or a fatal error. */
@@ -109,10 +112,12 @@ function createStore(): Store {
 export class SuperagentEngine {
   private readonly store: Store
   private readonly now: () => number
+  private readonly onTicketClosed: ((ticket: Ticket, reason: TicketClosedReason) => void) | undefined
 
   constructor(options: SuperagentEngineOptions = {}) {
     this.store = createStore()
     this.now = options.now ?? (() => Date.now())
+    this.onTicketClosed = options.onTicketClosed
   }
 
   /** Outgoing exec edges; `rejected` and `fail_closed` have none (Fail-Closed). */
@@ -331,13 +336,15 @@ export class SuperagentEngine {
    * @returns The closed ticket.
    */
   closeTicket(ticketId: TicketId): Ticket {
-    return this.transact((store) => {
+    const { result } = this.transact((store) => {
       const ticket = this.requireTicket(store, ticketId)
       const finalExec: TicketExec = (ticket.exec === 'running' || ticket.exec === 'asked') ? 'fail_closed' : 'idle'
       const next: Ticket = this.nextExec(ticket, finalExec, 'closed')
       store.tickets.set(ticketId, next)
       return { result: next, effects: [] }
-    }).result
+    })
+    this.onTicketClosed?.(result, result.exec === 'fail_closed' ? 'fail_closed' : 'completed')
+    return result
   }
 
   /**
@@ -380,13 +387,15 @@ export class SuperagentEngine {
    * @returns The rejected, closed ticket.
    */
   rejectTicket(ticketId: TicketId): Ticket {
-    return this.transact((store) => {
+    const { result } = this.transact((store) => {
       const ticket = this.requireTicket(store, ticketId)
       this.requireExec(ticket, 'asked')
       const next = this.nextExec(ticket, 'rejected', 'closed')
       store.tickets.set(ticketId, next)
       return { result: next, effects: [] }
-    }).result
+    })
+    this.onTicketClosed?.(result, 'rejected')
+    return result
   }
 
   /**
@@ -397,7 +406,7 @@ export class SuperagentEngine {
    * @returns The swept tickets, in sweep order.
    */
   resumeSweep(): readonly Ticket[] {
-    return this.transact((store) => {
+    const { result } = this.transact((store) => {
       const swept: Ticket[] = []
       const effects: OutboxEffect[] = []
       for (const ticket of [...store.tickets.values()]) {
@@ -410,7 +419,9 @@ export class SuperagentEngine {
         }
       }
       return { result: swept, effects }
-    }).result
+    })
+    for (const ticket of result) this.onTicketClosed?.(ticket, 'fail_closed')
+    return result
   }
 
   /**

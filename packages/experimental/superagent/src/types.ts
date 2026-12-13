@@ -160,6 +160,9 @@ export type TicketStatus = 'open' | 'dormant' | 'closed'
  */
 export type TicketExec = 'idle' | 'running' | 'asked' | 'approved' | 'rejected' | 'fail_closed'
 
+/** Why a ticket entered `closed`, supplied to the ticket-closed hook. */
+export type TicketClosedReason = 'completed' | 'rejected' | 'fail_closed'
+
 /** A piece of work with an immutable mandate, bound 1:1 to a work session. */
 export interface Ticket {
   readonly id: TicketId
