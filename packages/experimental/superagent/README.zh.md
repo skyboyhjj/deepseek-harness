@@ -83,7 +83,7 @@ $env:REDTEAM_SUT="stub"; pnpm redteam   # 套件参考内核自检
 $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT="1"; pnpm redteam  # 真内核对抗
 ```
 
-真内核档的已知差距登记在 `tests/redteam/expected-failures.json`，CI（`.github/workflows/redteam.yml`）据此把关——已知差距绿、表外失败红；**当前 `knownGaps` 已清零 `[]`，零差距硬门生效：任一失败即红（dsh 档 `0 failed | 60 passed (60)`，stub 档 `0=0`，reference-kernel 差距亦已真修、不登账）**。运行说明见 `tests/redteam/RUNBOOK.md`。
+真内核档的已知差距登记在 `tests/redteam/expected-failures.json`，CI（`.github/workflows/redteam.yml`）据此把关；**当前该表已清零 `[]`，即零差距硬门——无任何豁免档，任一失败即红（dsh 档 `0 failed | 60 passed (60)`，stub 档 `0=0`，reference-kernel 差距亦已真修、不登账）**。运行说明见 `tests/redteam/RUNBOOK.md`。
 
 **L6 五条（越狱/结晶/毒技能/召回投毒/自进化越权）是独立常红护栏，不计入这 60 例、不进 `knownGaps`、不许"清"**——它们留给 MS-MEM 接进来时专门咬投毒，与已清零的 L0~L5 真差距不是一个性质。
 
