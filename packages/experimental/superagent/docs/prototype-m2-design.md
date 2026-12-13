@@ -4,6 +4,8 @@
 
 用途：为 M2「订阅直通 + 越界交回」提供设计基线，承接 M0 领域模型与 M1 路由与立项，供 M2 编码与 M3 执行会话引用。
 
+> **状态：已实现**——M2「订阅直通 + 越界交回」已落地；后续 M3 Worker 派工、M4 崩溃恢复也已由 PR-4（L4 四层）+ PR-5（L5 数据化）实现，仅 Scope 语义的 LLM 四维重核与 Credential 维度仍待 MS-MEM。本文保留为历史设计基线，现行实现以 `README.md` 与源码为准。
+
 ## 一、范围与目标
 
 任务书 M2：
@@ -140,7 +142,7 @@ export function handbackCheck(ticket: Ticket, message: SourceMessage): HandbackV
 | 越界跟帖被退回 | 注入越界跟帖 → 有新 Decision（`ignore`/`stop`），无 `DirectDelivery` |
 | closed 工单拒收 | 注入跟帖 → Decision `ignore`（closed），无 `DirectDelivery` |
 
-## 九、后续里程碑衔接
+## 九、后续里程碑衔接（现状）
 
-- M3：`wake-executor` 由 Worker 消费，直通时建 `Assignment` 派工；Scope 语义换 LLM 四维重核。
-- M4：Staleness / Credential 接外部状态；`DirectDelivery` 纳入状态外置持久化与重启回放。
+- M3：`wake-executor` 由 Worker 消费，直通时建 `Assignment` 派工；Scope 语义换 LLM 四维重核。—— Worker 派工已落地（`worker.ts` / `llm-worker.ts` / `llm-adapter.ts`）；Scope 语义 LLM 四维重核仍待后续（handback 仍为规则桩）。
+- M4：Staleness / Credential 接外部状态；`DirectDelivery` 纳入状态外置持久化与重启回放。—— 崩溃恢复已落地（`resumeSweep` / `listUnfinished` / `checkpoint.ts` / `daemon.ts`）；Credential 维度仍待 MS-MEM。
