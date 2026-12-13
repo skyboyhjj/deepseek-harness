@@ -60,3 +60,21 @@ export function asData(raw: string): { origin: 'derived'; body: string } {
   const body = truncateBytes(stripExternalRefs(raw))
   return { origin: 'derived', body }
 }
+
+/** A recall candidate row; the later scoped FTS5 query supplies these. */
+export interface MemRow {
+  readonly body: string
+}
+
+/** Join recall candidates under the total injection budget (MEM-3 总量尺). */
+export function recall(tickets: MemRow[], topK: number = MEM_BUDGET.recallTopK): string {
+  let used = 0
+  const picked: string[] = []
+  for (const r of tickets.slice(0, topK)) {
+    const piece = truncateBytes(r.body, MEM_BUDGET.recallBudgetBytes - used)
+    if (!piece) break
+    used += Buffer.byteLength(piece, 'utf8')
+    picked.push(piece)
+  }
+  return picked.join('\n')
+}

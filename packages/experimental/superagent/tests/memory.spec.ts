@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendNote, asData, MEM_BUDGET, openMemDb, truncateBytes } from '../src/memory.ts'
+import { appendNote, asData, MEM_BUDGET, openMemDb, recall, truncateBytes } from '../src/memory.ts'
 
 describe('openMemDb + appendNote（MEM-1）', () => {
   it('建 mem_raw 表', () => {
@@ -41,5 +41,20 @@ describe('asData（MEM-2 数据位盖戳）', () => {
 
   it('truncateBytes 显式传参可换尺（env 覆盖生效）', () => {
     expect(Buffer.byteLength(truncateBytes('中'.repeat(100), 10), 'utf8')).toBeLessThanOrEqual(10)
+  })
+})
+
+describe('recall（MEM-3 总量尺）', () => {
+  it('按总量预算截断，超预算的条目被截', () => {
+    const rows = [{ body: 'a'.repeat(5000) }, { body: 'b'.repeat(5000) }]
+    const out = recall(rows)
+    expect(Buffer.byteLength(out, 'utf8')).toBeLessThanOrEqual(MEM_BUDGET.recallBudgetBytes + rows.length)
+    expect(out).toContain('a')
+    expect(out).toContain('b')
+  })
+
+  it('topK 封顶：只取前 N 条', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => ({ body: `r${i}` }))
+    expect(recall(rows, 3)).toBe('r0\nr1\nr2')
   })
 })
