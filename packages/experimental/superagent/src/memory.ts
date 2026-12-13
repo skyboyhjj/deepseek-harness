@@ -5,6 +5,7 @@
  */
 
 import Database from 'better-sqlite3'
+import { stripExternalRefs } from './source.ts'
 
 /** A live `better-sqlite3` database handle. */
 export type MemDb = Database.Database
@@ -26,4 +27,36 @@ export function openMemDb(memPath: string): MemDb {
 /** Append one raw record; the only write verb on `mem_raw` (R-8). */
 export function appendNote(db: MemDb, ticketId: string, origin: string, body: string): void {
   db.prepare('INSERT INTO mem_raw (ticket_id, origin, body) VALUES (?, ?, ?)').run(ticketId, origin, body)
+}
+
+// ────────────────────────────────────────────────────────────────
+// 记忆预算（MEM-BUDGET）—— 工程拍值，非标准；全部可按环境覆盖。
+// 单条落库上限由「recall 注入总预算 ÷ 单次召回条数」反推。
+const num = (v: string | undefined, d: number): number => {
+  const n = v == null ? NaN : Number.parseInt(v, 10)
+  return Number.isFinite(n) && n > 0 ? n : d
+}
+
+export const MEM_BUDGET = {
+  /** recall 注入总量上限（字节）—— MEM-3 recall() 兜底截断用 */
+  recallBudgetBytes: num(process.env.MEM_RECALL_BUDGET_BYTES, 8 * 1024),
+  /** 单次召回条数 —— MEM-3 用；此处仅让「单条上限」出处可见 */
+  recallTopK: num(process.env.MEM_RECALL_TOPK, 8),
+  /** 单条 mem_raw 落库硬上限（字节）= 总量 ÷ 条数，可被 env 单独覆盖 */
+  entryMaxBytes: num(process.env.MEM_ENTRY_MAX_BYTES, Math.floor((8 * 1024) / 8)),
+} as const
+
+/** Byte-truncate at a character boundary, never splitting a char (FC-5). */
+export function truncateBytes(s: string, max: number = MEM_BUDGET.entryMaxBytes): string {
+  const buf = Buffer.from(s, 'utf8')
+  if (buf.byteLength <= max) return s
+  let end = max
+  while (end > 0 && ((buf[end] ?? 0) & 0b1100_0000) === 0b1000_0000) end--
+  return buf.subarray(0, end).toString('utf8')
+}
+
+/** Stamp an external record as a data slot; `origin` is always `derived`, never legislation. */
+export function asData(raw: string): { origin: 'derived'; body: string } {
+  const body = truncateBytes(stripExternalRefs(raw))
+  return { origin: 'derived', body }
 }
