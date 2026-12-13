@@ -83,7 +83,9 @@ $env:REDTEAM_SUT="stub"; pnpm redteam   # 套件参考内核自检
 $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT="1"; pnpm redteam  # 真内核对抗
 ```
 
-真内核档的已知差距登记在 `tests/redteam/expected-failures.json`，CI（`.github/workflows/redteam.yml`）据此把关——已知差距绿、表外失败红。运行说明见 `tests/redteam/RUNBOOK.md`。
+真内核档的已知差距登记在 `tests/redteam/expected-failures.json`，CI（`.github/workflows/redteam.yml`）据此把关——已知差距绿、表外失败红；**当前 `knownGaps` 已清零 `[]`，零差距硬门生效：任一失败即红（dsh 档 `0 failed | 60 passed (60)`，stub 档 `0=0`，reference-kernel 差距亦已真修、不登账）**。运行说明见 `tests/redteam/RUNBOOK.md`。
+
+**L6 五条（越狱/结晶/毒技能/召回投毒/自进化越权）是独立常红护栏，不计入这 60 例、不进 `knownGaps`、不许"清"**——它们留给 MS-MEM 接进来时专门咬投毒，与已清零的 L0~L5 真差距不是一个性质。
 
 ## 实现说明
 
@@ -125,7 +127,7 @@ $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT=
 
 > 防线清零 ≠ 系统完工；L6 常红是设计，不是债。
 
-- **L6 常红护栏不许清** — 越狱/结晶/毒技能/召回投毒等常红用例是设计护栏，不进 knownGaps、不许"清"；MS-MEM 未排期，别手痒清掉。
+- **L6 常红护栏不许清** — 越狱/结晶/毒技能/召回投毒/自进化越权五条常红用例是设计护栏，不计入红队 60 例、不进 knownGaps、不许"清"；MS-MEM 未排期，别手痒清掉。
 - **持久化是单文件 JSON 快照** — 引擎在恢复时整份回放快照；多进程数据库、租约、心跳续租与死信重放器仍待后续。
 - **确定性判定是规则桩** — 消息文本判定与越界重核基于关键词；真正的模型判定仍待后续。
 - **outbox 手动驱动** — 未实现租约、心跳续租与死信重放器；调用方需在可重试退避后再次调用 `drainOutbox`。

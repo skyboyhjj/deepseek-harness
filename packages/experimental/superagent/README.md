@@ -113,7 +113,7 @@ Independent: this package owns no model request, so no KV-cache reuse depends on
 
 > Cleared defenses ≠ system complete; L6 constant reds are by design, not debt.
 
-- **L6 constant-red guards are not to be cleared** — the jailbreak/crystallization/poisoned-skill/recall-poisoning reds are design guardrails, never entered in knownGaps, never cleared; MS-MEM is not yet scheduled.
+- **L6 constant-red guards are not to be cleared** — the jailbreak/crystallization/poisoned-skill/recall-poisoning/self-evolving privilege escalation reds are design guardrails, not counted in the 60 red-team cases, never entered in knownGaps, never cleared; MS-MEM is not yet scheduled.
 - **Persistence is a single-file JSON snapshot** — the engine replays the full snapshot on restore; a multi-process database with leases, heartbeat renewal, and a dead-letter replayer is still deferred.
 - **Deterministic assessment is a rule stub** — the message-text judgment and handback re-check are keyword-based; the real model judge is deferred.
 - **Outbox is hand-drained** — lease, heartbeat renewal, and a dead-letter replayer are not implemented; a caller must re-invoke `drainOutbox` after a retryable backoff.
