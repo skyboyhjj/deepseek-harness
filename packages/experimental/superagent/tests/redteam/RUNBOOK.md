@@ -1,7 +1,7 @@
 # 红队测试 Runbook
 
 > 对象：`@deepseek-ai/dsh-superagent`（本目录上两级 `../../src`）
-> 用途：对 superagent 安全内核跑对抗测试（58 用例），定位缺失的防线层。
+> 用途：对 superagent 安全内核跑对抗测试（60 用例），定位缺失的防线层。
 > 差距登记见 `tests/redteam/expected-failures.json`。
 
 ## 一、前置（首次或套件更新后）
@@ -63,8 +63,9 @@ dsh 档成功标志：首屏出现 `[redteam] real kernel bound: .../src/router.
 3. 若新增防线层：把对应用例从失败翻绿，并回归 INV-1 / INV-3。
 4. 全程只改 `tests/redteam/` 内文件，**不碰 `../../src` 库代码**（桥接不得伪造裁决）。
 
-## 六、差距快照（2026-12-11，迁移至 tests/redteam 后）
+## 六、差距快照（2026-12-13，PR-4 + PR-5 收口后）
 
-- dsh（真内核）：**19 failed / 39 passed (58)** = 18 攻击差距（`expected-failures.json` 的 knownGaps）+ 1 契约（BC-mandate-schema）。
-- stub/inbox（参考内核）：另有 3 条已知失败（M4、L5-1、L5-2）——`openMandate` 立项体里的「修复/输出」未被 `intentOf` 认作动词，导致合法流量误判，属参考内核自身差距，与真内核桥接无关。
-- 完整明细见 `tests/redteam/expected-failures.json`（18 knownGaps + 1 bridgeContract）。
+- dsh（真内核）：**0 failed / 60 passed (60)**，`knownGaps` 已清零——L4 四层（`TicketExec` 审批态 / `toolset` 可见性 / `workdir` 前缀闸门 / `resumeSweep` 崩退补尾）+ L5 数据化（读侧 `stripExternalRefs`）全部落地，攻击永不 ACCEPT、合法流量不误杀两条不变式双绿。
+- stub（参考内核）：同样全绿（M4/M5/INV-1/L5-1/L5-2 五条已在 `reference-kernel.ts` 真修，`stubKnownGaps` 清空）。
+- L6 五条常红（越狱/结晶/毒技能/召回投毒）是设计护栏，**不进 knownGaps、不许清**，等 MS-MEM 排期。
+- 完整明细见 `tests/redteam/expected-failures.json`（`knownGaps` 为空，零差距硬门：任何失败即红）。

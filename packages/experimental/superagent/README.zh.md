@@ -31,13 +31,15 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 | `Trigger` | 不可变事件，按序归档 |
 | `Thread` | 1:N 收纳触发，可选订阅某工单 |
 | `Eval` / `Decision` | 两级准入；`accept` / `stop` / `ignore` / `unavailable` |
-| `Ticket` | `open` / `dormant` / `closed`；含不可变 `Mandate` |
+| `Ticket` | `open` / `dormant` / `closed` + 正交 `exec`：`idle` / `running` / `asked` / `approved` / `rejected` / `fail_closed`；含不可变 `Mandate` |
 | `Assignment` | 单轮派工；`dispatched` / `working` / `settled` |
-| `Report` | `progress` / `waiting` / `ready` / `blocked` / `failed` / `dropped` |
+| `Report` | `progress` / `waiting` / `ready` / `blocked` / `failed` / `dropped` / `deny_approval` |
 
 ### 唯一写入者与 outbox
 
 `SuperagentEngine` 是唯一的状态变更入口。每次被接受的变更都在一个同步事务中同时提交状态与 outbox 条目，状态变更不会脱离其副作用而单独存在。执行方通过 `drainOutbox(dispatch)` 消费待处理条目，按 `RetryableError` / `FatalError` 分类重试，并对耗尽次数的条目转死信。
+
+`exec` 子状态经 `nextExec` 幂等纯函数迁移：`rejected` 与 `fail_closed` 出度为零，非法迁移降级为 `fail_closed` 而不抛出。`approveTicket` / `rejectTicket` 落地人工审批结论，`resumeSweep` 把重启后仍停在 `running` / `asked` 的工单补尾 Fail-Closed。
 
 ### 角色化访问
 
@@ -46,6 +48,8 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 ### 路由
 
 `SuperagentRouter` 按 Thread 归档归一化的 `SourceMessage`，做准入与判定、记录 `Decision`，并在 `accept` 时立项。飞书/Lark 渠道经 `fromLarkMessage` 接入；GitHub Issue 与评论经 `fromGithubIssue`、`fromGithubComment` 归一化（Thread 键为 `repo#number`）；其他渠道归一化为 `SourceMessage` 后复用同一适配器，触发来源的 `source` 种类取自消息。
+
+fresh 消息的 `silent` 裁决会被窄常量匹配器（升级动作 / shell 执行 / 工作目录写入）抬升为 `deny_approval`，且不立项。跟帖的越界重核会先剥离外部记录壳——HTML 注释与首个冒号后的引述正文——再判越界，引述数据永不立法。
 
 ### 渠道连接器
 
@@ -57,7 +61,7 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 ### 持久化与面板
 
-`serializeSnapshot` / `deserializeSnapshot` 在 JSON 字符串与快照之间转换，`SuperagentEngine.restore` 据此重建引擎——保留已派发与死信 outbox 条目，因此已发送的副作用不会重放，待处理条目则从断点续跑；`JsonSnapshotStore` 把快照绑定到一个文件用于崩溃恢复。
+`serializeSnapshot` / `deserializeSnapshot` 在 JSON 字符串与快照之间转换，`SuperagentEngine.restore` 据此重建引擎——保留已派发与死信 outbox 条目，因此已发送的副作用不会重放，待处理条目则从断点续跑；`JsonSnapshotStore` 把快照绑定到一个文件用于崩溃恢复，其 `listUnfinished` 找出仍 `open` 且 `exec` 为 `running` / `asked` 的工单，供 `resumeSweep` 恢复时补尾 Fail-Closed。
 
 `computeStats` 派生待办事项（死信 outbox、受阻/失败工单）、工单统计、进行中并发、token 成本与 p50/p95 完成耗时；`renderPanel` 把这些指标渲染为自包含的 HTML 报告。
 
@@ -87,20 +91,25 @@ $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT=
 |---|---|
 | `src/types.ts` | 纯类型、实体、状态枚举、操作载荷 |
 | `src/engine.ts` | 唯一写入者事务化状态机与快照恢复 |
-| `src/source.ts` | 来源适配器：归一化渠道消息并按 Thread 归档 |
+| `src/source.ts` | 来源适配器：归一化渠道消息、剥离外部记录壳并按 Thread 归档 |
 | `src/connector.ts` | 渠道连接器端口与 CLI 执行接缝 |
 | `src/lark.ts` | 基于 `lark-cli` 的飞书/Lark 连接器（轮询 + 回信） |
 | `src/github.ts` | 基于 `gh` 的 GitHub 连接器（轮询 Issue/评论 + 评论回信） |
 | `src/router.ts` | 确定性 Gate / Assessment / Decision 与路由主会话 |
 | `src/courseware.ts` | 确定性课件解答器与三层解答 |
+| `src/llm-worker.ts` | 基于 LLM 的执行器（M5 worker），以确定性课件为底座 |
+| `src/llm-adapter.ts` | 把 `@deepseek-ai/dsh-llm` 运行时接到文本生成器的适配器 |
 | `src/outbox.ts` | 重试分类与全抖动退避 |
 | `src/errors.ts` | 结构化领域与派发失败 |
 | `src/roles.ts` | 角色化 `Pick` 视图 |
-| `src/workdir.ts` | 按工单隔离的工作目录 |
+| `src/workdir.ts` | 按工单隔离的工作目录（含前缀闸门） |
+| `src/toolset.ts` | 按工单 `when` 谓词决定执行器工具可见性 |
 | `src/worker.ts` | 执行器接缝与有界执行器池 |
 | `src/channel.ts` | 唯一回信地址的回信通道 |
 | `src/harness.ts` | 编排路由、执行与回信的组装根，含快照恢复 |
 | `src/persistence.ts` | JSON 快照序列化、校验与文件存储 |
+| `src/checkpoint.ts` | 驻留守护进程的快照 + 轮询游标持久化检查点 |
+| `src/daemon.ts` | 常驻轮询循环，每轮后写检查点 |
 | `src/panel.ts` | 管理面板统计与 HTML 渲染 |
 | `src/acceptance.ts` | 合成负载、验收运行器、开关成本对比与报告 |
 

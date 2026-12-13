@@ -31,13 +31,15 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 | `Trigger` | immutable event, archived in order |
 | `Thread` | 1:N triggers, optional subscription to a ticket |
 | `Eval` / `Decision` | two-tier admission; `accept` / `stop` / `ignore` / `unavailable` |
-| `Ticket` | `open` / `dormant` / `closed`; immutable `Mandate` |
+| `Ticket` | `open` / `dormant` / `closed` + orthogonal `exec`: `idle` / `running` / `asked` / `approved` / `rejected` / `fail_closed`; immutable `Mandate` |
 | `Assignment` | one dispatch round; `dispatched` / `working` / `settled` |
-| `Report` | `progress` / `waiting` / `ready` / `blocked` / `failed` / `dropped` |
+| `Report` | `progress` / `waiting` / `ready` / `blocked` / `failed` / `dropped` / `deny_approval` |
 
 ### Single writer and outbox
 
 `SuperagentEngine` is the only place state changes. Each accepted mutation commits its state and its outbox entries together in one synchronous transaction, so a state change never survives without its side effects. An executor drains pending entries through `drainOutbox(dispatch)`, which applies retry classification (`RetryableError` / `FatalError`) and dead-letters exhausted attempts.
+
+The `exec` sub-state moves through `nextExec`, an idempotent pure transition: `rejected` and `fail_closed` have no outgoing edge, and an illegal transition degrades to `fail_closed` instead of throwing. `approveTicket` / `rejectTicket` apply the human approval decision, and `resumeSweep` fail-closes tickets left `running` or `asked` across a restart.
 
 ### Role-based access
 
@@ -46,6 +48,8 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 ### Routing
 
 `SuperagentRouter` archives a normalized `SourceMessage` by thread, admits and judges it, records the `Decision`, and opens a ticket on `accept`. The Feishu/Lark source is wired through `fromLarkMessage`; GitHub issues and comments normalize through `fromGithubIssue` and `fromGithubComment` (thread key `repo#number`); any other channel normalizes to `SourceMessage` and reuses the same adapter, with the trigger's `source` kind taken from the message.
+
+A fresh `silent` verdict is lifted to `deny_approval` by narrow constant matchers (escalating action, shell execution, workdir write) without opening a ticket. Follow-up scope checks strip the external-record container — the HTML comment and the quoted body after the first colon — before judging escalation, so quoted data never legislates.
 
 ### Channel connectors
 
@@ -57,7 +61,7 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 
 ### Persistence and panel
 
-`serializeSnapshot` / `deserializeSnapshot` carry an engine snapshot to and from a JSON string, and `SuperagentEngine.restore` rebuilds the engine from one — keeping dispatched and dead outbox entries so already-sent side effects are never replayed, while pending entries resume where they left off. `JsonSnapshotStore` binds a snapshot to one file for crash recovery.
+`serializeSnapshot` / `deserializeSnapshot` carry an engine snapshot to and from a JSON string, and `SuperagentEngine.restore` rebuilds the engine from one — keeping dispatched and dead outbox entries so already-sent side effects are never replayed, while pending entries resume where they left off. `JsonSnapshotStore` binds a snapshot to one file for crash recovery; its `listUnfinished` finds tickets left `open` with `exec` `running` or `asked` for `resumeSweep` to fail-close on recovery.
 
 `computeStats` derives attention items (dead outbox, blocked/failed tickets), ticket counts, in-flight concurrency, token costs, and p50/p95 completion times; `renderPanel` renders those figures as a self-contained HTML report.
 
@@ -75,20 +79,25 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 |---|---|
 | `src/types.ts` | pure types, entities, state enums, operation payloads |
 | `src/engine.ts` | the single-writer transactional state machine and snapshot restore |
-| `src/source.ts` | source adapters: normalize a channel message and archive it by thread |
+| `src/source.ts` | source adapters: normalize a channel message, strip external-record containers, archive by thread |
 | `src/connector.ts` | channel connector ports and the CLI runner seam |
 | `src/lark.ts` | Lark/Feishu connector over `lark-cli` (poll + send) |
 | `src/github.ts` | GitHub connector over `gh` (poll issues/comments + comment replies) |
 | `src/router.ts` | deterministic Gate / Assessment / Decision and the routing main session |
 | `src/courseware.ts` | deterministic courseware executor and three-layer answers |
+| `src/llm-worker.ts` | LLM-backed executor (M5 worker) over the deterministic courseware |
+| `src/llm-adapter.ts` | runtime adapter wiring `@deepseek-ai/dsh-llm` to a text generator |
 | `src/outbox.ts` | retry classification and jittered backoff |
 | `src/errors.ts` | structured domain and dispatch failures |
 | `src/roles.ts` | role-based `Pick` views |
-| `src/workdir.ts` | isolated per-ticket working directories |
+| `src/workdir.ts` | isolated per-ticket working directories with a prefix gate |
+| `src/toolset.ts` | executor tool visibility via per-ticket `when` predicates |
 | `src/worker.ts` | the executor seam and the bounded worker pool |
 | `src/channel.ts` | the single-address reply channel |
 | `src/harness.ts` | the composition root wiring routing, execution, and replies, plus snapshot restore |
 | `src/persistence.ts` | JSON snapshot serialization, validation, and file store |
+| `src/checkpoint.ts` | durable snapshot + poll-cursor checkpoint for the resident daemon |
+| `src/daemon.ts` | resident poll loop over polled sources with per-round checkpointing |
 | `src/panel.ts` | management panel statistics and HTML rendering |
 | `src/acceptance.ts` | synthetic load, acceptance runner, on/off cost comparison, and report |
 
