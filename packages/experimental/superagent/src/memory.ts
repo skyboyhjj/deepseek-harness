@@ -14,13 +14,33 @@ export type MemDb = Database.Database
 export function openMemDb(memPath: string): MemDb {
   const db = new Database(memPath)
   db.pragma('journal_mode = WAL')
-  db.exec(`CREATE TABLE IF NOT EXISTS mem_raw (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    ticket_id TEXT NOT NULL,
-    origin TEXT NOT NULL,
-    body TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  )`)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mem_raw (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id TEXT NOT NULL,
+      origin TEXT NOT NULL,
+      repo TEXT,
+      channel TEXT,
+      body TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS mem_episode (
+      id TEXT PRIMARY KEY, repo TEXT, channel TEXT, body TEXT NOT NULL,
+      terminal_value TEXT, confidence REAL NOT NULL DEFAULT 0,
+      falsified INTEGER NOT NULL DEFAULT 0, ticket_id TEXT, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS mem_policy (
+      id TEXT PRIMARY KEY, repo TEXT, body TEXT NOT NULL,
+      success_rate REAL NOT NULL, retention REAL NOT NULL, confidence REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'candidate', evidence TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS mem_skill (
+      id TEXT PRIMARY KEY, repo TEXT, body TEXT NOT NULL, confidence REAL NOT NULL,
+      status TEXT NOT NULL DEFAULT 'candidate', evidence TEXT NOT NULL DEFAULT '[]',
+      approved_by TEXT, created_at INTEGER NOT NULL
+    );
+    CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(id UNINDEXED, body, repo UNINDEXED, channel UNINDEXED);
+  `)
   return db
 }
 

@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { appendNote, asData, MEM_BUDGET, openMemDb, recall, truncateBytes } from '../src/memory.ts'
 
 describe('openMemDb + appendNote（MEM-1）', () => {
-  it('建 mem_raw 表', () => {
+  it('建全量 schema（mem_raw/episode/policy/skill/fts）', () => {
     const db = openMemDb(':memory:')
-    const table = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='mem_raw'").get()
-    expect(table).toBeTruthy()
+    for (const name of ['mem_raw', 'mem_episode', 'mem_policy', 'mem_skill', 'mem_fts']) {
+      const table = db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(name)
+      expect(table).toBeTruthy()
+    }
   })
 
   it('appendNote 原样落一条记录', () => {
