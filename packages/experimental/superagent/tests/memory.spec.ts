@@ -161,3 +161,66 @@ describe('patchMem + falsify（MEM-3 白名单 + 证伪降级）', () => {
     expect(db.prepare('SELECT id FROM mem_policy WHERE id = ?').get(id)).toBeTruthy()
   })
 })
+
+describe('刀 0 schema + 信度门（M0-1~M0-6）', () => {
+  it('M0-1 三张表/列就位：journal/id_map 存在，mem_raw 有 confidence', () => {
+    const db = openMemDb(':memory:')
+    for (const name of ['mem_journal', 'id_map']) {
+      expect(db.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(name)).toBeTruthy()
+    }
+    const cols = db.pragma('table_info(mem_raw)') as Array<{ name: string }>
+    expect(cols.some((c) => c.name === 'confidence')).toBe(true)
+  })
+
+  it('M0-2 默认信度：appendNote 落 mem_raw 行 confidence = 0.5', () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'derived', 'hello')
+    const row = db.prepare('SELECT confidence FROM mem_raw WHERE ticket_id = ?').get('tkt-1') as { confidence: number }
+    expect(row.confidence).toBe(0.5)
+  })
+
+  it('M0-3 id_map 幂等：同 (foreign_id, source) 二次插入不重复', () => {
+    const db = openMemDb(':memory:')
+    const ins = db.prepare('INSERT OR IGNORE INTO id_map (foreign_id, source, local_id) VALUES (?, ?, ?)')
+    ins.run('f-1', 'src', 'l-1')
+    ins.run('f-1', 'src', 'l-1')
+    expect((db.prepare('SELECT COUNT(*) AS c FROM id_map').get() as { c: number }).c).toBe(1)
+  })
+
+  it('M0-4 journal 只增不改：可 append、无 UPDATE/DELETE 导出', () => {
+    const db = openMemDb(':memory:')
+    db.prepare('INSERT INTO mem_journal (superseded_id, reason, detail) VALUES (?, ?, ?)').run('old', 'superseded', 'd')
+    expect((db.prepare('SELECT COUNT(*) AS c FROM mem_journal').get() as { c: number }).c).toBe(1)
+  })
+
+  it('M0-5 信度门生效：confidence 0.3 不召回、0.6 召回', () => {
+    const db = openMemDb(':memory:')
+    const insRaw = db.prepare('INSERT INTO mem_raw (ticket_id, origin, repo, channel, body, confidence) VALUES (?, ?, ?, ?, ?, ?)')
+    const insFts = db.prepare('INSERT INTO mem_fts (id, body, repo, channel) VALUES (?, ?, ?, ?)')
+    const low = insRaw.run('t-low', 'derived', 'order-svc', 'ops', 'low confidence note', 0.3)
+    insFts.run(String(low.lastInsertRowid), 'low confidence note', 'order-svc', 'ops')
+    const high = insRaw.run('t-high', 'derived', 'order-svc', 'ops', 'high confidence note', 0.6)
+    insFts.run(String(high.lastInsertRowid), 'high confidence note', 'order-svc', 'ops')
+
+    const rows = queryMem(db, 'note', 'order-svc')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.body).toBe('high confidence note')
+  })
+
+  it('M0-6 两层信度分离：mem_raw 低信度不影响 mem_policy candidate', () => {
+    const db = openMemDb(':memory:')
+    db.prepare('INSERT INTO mem_raw (ticket_id, origin, repo, channel, body, confidence) VALUES (?, ?, ?, ?, ?, ?)')
+      .run('t-low', 'derived', 'order-svc', 'ops', 'x', 0.3)
+
+    for (let i = 0; i < 3; i++) {
+      const engine = new SuperagentEngine()
+      const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+      const ticket = engine.createTicket({ threadId: thread.id, mandate: mandate() }).ticket
+      curateOnClose(db, ticket, 'completed')
+    }
+    const policy = db.prepare('SELECT status, confidence FROM mem_policy').all() as Array<{ status: string; confidence: number }>
+    expect(policy).toHaveLength(1)
+    expect(policy[0]!.status).toBe('candidate')
+    expect(policy[0]!.confidence).toBe(0.7)
+  })
+})

@@ -24,6 +24,7 @@ export function openMemDb(memPath: string): MemDb {
       repo TEXT,
       channel TEXT,
       body TEXT NOT NULL,
+      confidence REAL NOT NULL DEFAULT 0.5,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE TABLE IF NOT EXISTS mem_episode (
@@ -43,8 +44,30 @@ export function openMemDb(memPath: string): MemDb {
       status TEXT NOT NULL DEFAULT 'candidate', evidence TEXT NOT NULL DEFAULT '[]',
       approved_by TEXT, created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS mem_journal (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      superseded_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      detail TEXT NOT NULL,
+      at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_journal_superseded ON mem_journal(superseded_id);
+    CREATE TABLE IF NOT EXISTS id_map (
+      foreign_id TEXT NOT NULL,
+      source TEXT NOT NULL,
+      local_id TEXT NOT NULL,
+      scope_repo TEXT,
+      scope_channel TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (foreign_id, source)
+    );
     CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(id UNINDEXED, body, repo UNINDEXED, channel UNINDEXED);
   `)
+  // ALTER TABLE 不支持 IF NOT EXISTS —— 旧库兼容：先查列再补 confidence。
+  const cols = db.pragma('table_info(mem_raw)') as Array<{ name: string }>
+  if (!cols.some((c) => c.name === 'confidence')) {
+    db.exec('ALTER TABLE mem_raw ADD COLUMN confidence REAL NOT NULL DEFAULT 0.5')
+  }
   return db
 }
 
@@ -59,21 +82,27 @@ function ftsQuery(text: string): string {
   return text.trim().split(/\s+/).filter(Boolean).map((t) => `"${t.replace(/"/g, '""')}"`).join(' AND ')
 }
 
-/** Scope-gated FTS5 recall; rows outside the repo/channel scope never return (R-9). */
+/** Scope-gated FTS5 recall; rows outside the repo/channel scope or below the confidence gate never return (R-9/R-7). */
 export function queryMem(db: MemDb, text: string, repo?: string, channel?: string): MemRow[] {
   if (text.trim() === '') return []
   return db.prepare(`
-    SELECT body FROM mem_fts
-    WHERE mem_fts MATCH ?
-      AND (? IS NULL OR repo = ?)
-      AND (? IS NULL OR channel = ?)
-    ORDER BY rank
+    SELECT m.body
+    FROM mem_fts f
+    JOIN mem_raw m ON m.id = f.id
+    WHERE f.mem_fts MATCH ?
+      AND (? IS NULL OR f.repo = ?)
+      AND (? IS NULL OR f.channel = ?)
+      AND m.confidence >= ?
+    ORDER BY f.rank
     LIMIT ?
-  `).all(ftsQuery(text), repo ?? null, repo ?? null, channel ?? null, channel ?? null, MEM_BUDGET.recallTopK) as MemRow[]
+  `).all(ftsQuery(text), repo ?? null, repo ?? null, channel ?? null, channel ?? null, MEM_L1A_MIN_CONFIDENCE, MEM_BUDGET.recallTopK) as MemRow[]
 }
 
 /** PROMOTE 阈值（R-4：只推候选，不自动升 active）。 */
 export const PROMOTE_MIN_EPISODES = 3
+
+/** R7 信度门（MEM-L1a 指针层）：低于此信度的 mem_raw 原文不进 recall 注入（与 mem_policy 晋升阈值 0.7 分离）。 */
+export const MEM_L1A_MIN_CONFIDENCE = 0.4
 
 /** 落 MEM-L2 episode 并归纳到候选（只落不升）；失败工单只落 falsified 不进 policy。 */
 export function curateOnClose(db: MemDb, ticket: Ticket, reason: TicketClosedReason): string[] {
