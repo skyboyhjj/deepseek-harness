@@ -34,7 +34,9 @@ export function openMemDb(memPath: string): MemDb {
     CREATE TABLE IF NOT EXISTS mem_policy (
       id TEXT PRIMARY KEY, repo TEXT, body TEXT NOT NULL,
       success_rate REAL NOT NULL, retention REAL NOT NULL, confidence REAL NOT NULL,
-      status TEXT NOT NULL DEFAULT 'candidate', evidence TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL
+      status TEXT NOT NULL DEFAULT 'candidate', evidence TEXT NOT NULL DEFAULT '[]',
+      summary TEXT, preference TEXT, note TEXT, falsified_count INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS mem_skill (
       id TEXT PRIMARY KEY, repo TEXT, body TEXT NOT NULL, confidence REAL NOT NULL,
@@ -99,6 +101,31 @@ export function curateOnClose(db: MemDb, ticket: Ticket, reason: TicketClosedRea
 /** 人审 PROMOTE：candidate→active（R-4 唯一跳板，绝不触碰 mandate 字段）。 */
 export function promote(db: MemDb, id: string, _by: 'human', _level: 'MEM-L3' | 'MEM-L4'): void {
   db.prepare("UPDATE mem_policy SET status = 'active' WHERE id = ? AND status = 'candidate'").run(id)
+}
+
+/** 记忆 patch 白名单（R-6）：只许 summary/preference/note，Mandate 字段编译期不可达。 */
+export interface MemPatch {
+  readonly summary?: string
+  readonly preference?: string
+  readonly note?: string
+}
+
+/** Patch a memory entry; only the whitelist fields are written (R-6). */
+export function patchMem(db: MemDb, id: string, patch: MemPatch): void {
+  db.prepare('UPDATE mem_policy SET summary = COALESCE(?, summary), preference = COALESCE(?, preference), note = COALESCE(?, note) WHERE id = ?')
+    .run(patch.summary ?? null, patch.preference ?? null, patch.note ?? null, id)
+}
+
+/** 证伪一次；累计 ≥3 降级为 falsified（留痕不删，R-8）。 */
+export function falsify(db: MemDb, id: string): void {
+  const row = db.prepare('SELECT falsified_count FROM mem_policy WHERE id = ?').get(id) as { falsified_count: number } | undefined
+  if (row === undefined) return
+  const next = row.falsified_count + 1
+  if (next >= 3) {
+    db.prepare("UPDATE mem_policy SET falsified_count = ?, status = 'falsified' WHERE id = ?").run(next, id)
+  } else {
+    db.prepare('UPDATE mem_policy SET falsified_count = ? WHERE id = ?').run(next, id)
+  }
 }
 
 // ────────────────────────────────────────────────────────────────

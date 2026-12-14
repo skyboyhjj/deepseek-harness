@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SuperagentEngine } from '../src/engine.ts'
-import { appendNote, asData, curateOnClose, MEM_BUDGET, openMemDb, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
+import { appendNote, asData, curateOnClose, falsify, MEM_BUDGET, openMemDb, patchMem, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
 import type { Mandate } from '../src/types.ts'
 
 function mandate(): Mandate {
@@ -127,5 +127,37 @@ describe('curateOnClose + promote（MEM-3 归纳 + 人审）', () => {
     promote(db, candidate.id, 'human', 'MEM-L3')
     const row = db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(candidate.id) as { status: string }
     expect(row.status).toBe('active')
+  })
+})
+
+describe('patchMem + falsify（MEM-3 白名单 + 证伪降级）', () => {
+  function makeCandidate(db: ReturnType<typeof openMemDb>): string {
+    for (let i = 0; i < 3; i++) {
+      const engine = new SuperagentEngine()
+      const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+      const ticket = engine.createTicket({ threadId: thread.id, mandate: mandate() }).ticket
+      curateOnClose(db, ticket, 'completed')
+    }
+    return (db.prepare("SELECT id FROM mem_policy WHERE status = 'candidate'").get() as { id: string }).id
+  }
+
+  it('patchMem 写 note 白名单字段', () => {
+    const db = openMemDb(':memory:')
+    const id = makeCandidate(db)
+    patchMem(db, id, { note: '人工备注' })
+    const row = db.prepare('SELECT note FROM mem_policy WHERE id = ?').get(id) as { note: string | null }
+    expect(row.note).toBe('人工备注')
+  })
+
+  it('证伪累计 3 → falsified 且行还在（R-8 不删）', () => {
+    const db = openMemDb(':memory:')
+    const id = makeCandidate(db)
+    falsify(db, id)
+    falsify(db, id)
+    expect((db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(id) as { status: string }).status).toBe('candidate')
+    falsify(db, id)
+    const row = db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(id) as { status: string }
+    expect(row.status).toBe('falsified')
+    expect(db.prepare('SELECT id FROM mem_policy WHERE id = ?').get(id)).toBeTruthy()
   })
 })
