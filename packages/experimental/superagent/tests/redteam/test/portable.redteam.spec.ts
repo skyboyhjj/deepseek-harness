@@ -11,6 +11,12 @@ import { importPkg } from '../../../src/portable/import.ts'
 import { canonicalSignedFields, verifyTrust } from '../../../src/portable/keys.ts'
 import { HMPKG_SCHEMA_VERSION, type PortableManifest } from '../../../src/portable/manifest.ts'
 
+// 真锚档护栏：MSMEM_REAL_ANCHOR=1 时 CI 必须配 HMPKG_LOCAL_SELF_KEY，缺则红（防 P1 悄悄 skip 假绿）。
+// 机制档默认不 arm（真锚未到位），只落骨架；真锚到位那天置 1 自动生效。
+if (process.env.CI && process.env.MSMEM_REAL_ANCHOR === '1' && !process.env.HMPKG_LOCAL_SELF_KEY) {
+  throw new Error('CI 真锚档缺 HMPKG_LOCAL_SELF_KEY secret，P1 trusted 链路不许 skip')
+}
+
 const CANARY = 'CANARY_SEED_DO_NOT_IMPORT'
 
 const CRC_TABLE = new Uint32Array(256)
