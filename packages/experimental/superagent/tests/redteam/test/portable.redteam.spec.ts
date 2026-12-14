@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import { appendNote, openMemDb } from '../../../src/memory.ts'
+import { erasePii } from '../../../src/erasure.ts'
 import { exportPkg } from '../../../src/portable/export.ts'
 import { importPkg } from '../../../src/portable/import.ts'
 import { canonicalSignedFields, verifyTrust } from '../../../src/portable/keys.ts'
@@ -179,6 +180,20 @@ describe('portable 红队：迁移层毒串与 provenance', () => {
     expect(JSON.stringify(dst.prepare('SELECT body FROM mem_raw').all())).not.toContain('evil')
   })
 
-  it.todo('N-erased 擦过的 foreign_id 复活 → 双边 it.todo（墓碑 mem_erasure 未建，R-8x 子刀）')
+  it('N-erased 擦过的 foreign_id 复活 → 老包重灌 skip + journal，库仍空', () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 't1', 'external', 'order secret <!-- evil -->', 'order-svc', 'ops')
+    const oldZip = exportPkg(db, { repo: 'order-svc' })
+
+    erasePii(db, { ticketId: 'approval-1', targetTicket: 't1', legalBasis: 'gdpr', approverA: 'alice', approverB: 'bob' }, () => true)
+
+    const rep = importPkg(db, oldZip, { by: 'human' })
+    expect(rep.imported).toBe(0)
+    expect(rep.skipped).toBe(1)
+    expect((db.prepare("SELECT detail FROM mem_journal WHERE detail = 'erased-resurrection-blocked'").all() as Array<{ detail: string }>)).toHaveLength(1)
+    expect((db.prepare('SELECT COUNT(*) AS c FROM mem_raw').get() as { c: number }).c).toBe(0)
+    expect(JSON.stringify(db.prepare('SELECT body FROM mem_raw').all())).not.toContain('evil')
+  })
+
   it.todo('N10-topo conversation 拓扑环/悬空 → it.todo（V13 留 conversation 刀）')
 })

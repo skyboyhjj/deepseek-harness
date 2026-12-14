@@ -7,6 +7,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ensureErasureTable } from '../erasure.ts'
 import { appendJournal, insertMemRaw, type MemDb } from '../memory.ts'
 import { PAYLOAD_ENTRY } from './export.ts'
 import { verifyTrust, type TrustedKeys } from './keys.ts'
@@ -54,10 +55,17 @@ export function importPkg(db: MemDb, zip: Buffer, opts: { by: 'human'; trustedKe
     if (m.importSemantics === 'adopt' && m.scope === undefined) throw new FailClosed('adopt-requires-scope')
     const effectiveTrust: ImportTrust = m.importSemantics === 'merge' && m.scope === undefined ? 'untrusted-import' : trust
     const entries = normalize(JSON.parse(payloadRaw.toString('utf8')), m.payloadType)
+    ensureErasureTable(db)
     const tx = db.transaction((): ImportReport => {
       let imported = 0
       let skipped = 0
       for (const row of entries) {
+        const erased = db.prepare('SELECT 1 FROM mem_erasure WHERE target_id = ?').get(row.foreignId)
+        if (erased !== undefined) {
+          skipped++
+          appendJournal(db, { supersededId: row.foreignId, reason: 'superseded', detail: 'erased-resurrection-blocked' })
+          continue
+        }
         const dup = db.prepare('SELECT local_id FROM id_map WHERE foreign_id = ? AND source = ?').get(row.foreignId, m.source)
         if (dup !== undefined) {
           skipped++

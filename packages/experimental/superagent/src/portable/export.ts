@@ -5,6 +5,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { ensureErasureTable } from '../erasure.ts'
 import type { MemDb } from '../memory.ts'
 import type { PortableManifest, TrustLevel } from './manifest.ts'
 
@@ -42,14 +43,14 @@ interface RawRow {
  * @returns .hmpkg 字节。
  */
 export function exportPkg(db: MemDb, scope: { repo?: string; channel?: string }): Buffer {
+  ensureErasureTable(db)
   const repo = scope.repo ?? null
   const channel = scope.channel ?? null
   const rows = db.prepare(`
     SELECT id, body, origin, confidence, trust, repo, channel
-    FROM mem_raw
+    FROM mem_raw m
     WHERE (? IS NULL OR repo = ?) AND (? IS NULL OR channel = ?)
-      /* R-8x 接缝：mem_erasure 落地后启用下一行，当前 it.todo 登 Known Limitation
-      AND NOT EXISTS (SELECT 1 FROM mem_erasure e WHERE e.target_id = CAST(id AS TEXT)) */
+      AND NOT EXISTS (SELECT 1 FROM mem_erasure e WHERE e.target_ticket = m.ticket_id AND e.target_id = CAST(m.id AS TEXT))
     ORDER BY id
   `).all(repo, repo, channel, channel) as RawRow[]
   const payload = Buffer.from(JSON.stringify(rows.map(projectClean)), 'utf8')

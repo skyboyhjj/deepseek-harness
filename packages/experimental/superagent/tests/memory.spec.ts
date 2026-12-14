@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { SuperagentEngine } from '../src/engine.ts'
 import { appendNote, asData, curateOnClose, falsify, journalOf, MEM_BUDGET, openMemDb, patchMem, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
+import { erasePii } from '../src/erasure.ts'
 import type { Mandate } from '../src/types.ts'
 
 function mandate(): Mandate {
@@ -88,6 +89,14 @@ describe('queryMem（MEM-3 scope 门 FTS5）', () => {
     const db = openMemDb(':memory:')
     appendNote(db, 'tkt-1', 'derived', 'secret key', 'other-svc')
     expect(queryMem(db, 'secret', 'order-svc')).toEqual([])
+  })
+
+  it('擦除后 queryMem 召回空（墓碑真删，LEFT JOIN 自然空）', () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'derived', 'erasecandidate', 'order-svc')
+    expect(queryMem(db, 'erasecandidate', 'order-svc')).toHaveLength(1)
+    erasePii(db, { ticketId: 'approval-1', targetTicket: 'tkt-1', legalBasis: 'gdpr', approverA: 'alice', approverB: 'bob' }, () => true)
+    expect(queryMem(db, 'erasecandidate', 'order-svc')).toEqual([])
   })
 })
 
