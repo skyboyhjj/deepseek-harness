@@ -175,8 +175,7 @@ describe('MEM-6 失败工单证伪留痕（R-8）', () => {
     const engine = new SuperagentEngine()
     const ticket = makeTicket(engine)
     curateOnClose(db, ticket, 'fail_closed')
-    const episode = db.prepare('SELECT falsified FROM mem_episode WHERE ticket_id = ?').get(ticket.id) as { falsified: number }
-    expect(episode.falsified).toBe(1)
+    expect(db.prepare('SELECT COUNT(*) AS c FROM mem_episode').get()).toEqual({ c: 0 })
     expect(db.prepare('SELECT id FROM mem_policy').all()).toHaveLength(0)
 
     const id = makeCandidate(db)

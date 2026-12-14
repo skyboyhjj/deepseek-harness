@@ -9,7 +9,7 @@
 import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
 import { SourceAdapter, stripExternalRefs, stripStamp, type SourceMessage } from './source.ts'
-import { asData, queryMem, recall, type MemDb } from './memory.ts'
+import { queryMem, recall, type MemDb } from './memory.ts'
 import type {
   AllowedScope,
   Assessment,
@@ -299,12 +299,13 @@ export class SuperagentRouter {
     return this.routeInert(trigger, thread, gate)
   }
 
-  /** Recall scoped memory into a data slot; never enters gate/assess/decision (R-5/R-13). */
+  /** Recall scoped memory into a data slot; never enters gate/assess/decision (R-5/R-13)。当前仅 routeExplicit 门注入。 */
   private recallNote(text: string, repo: string | undefined, chatId: string): RoutedOutcome['note'] {
     if (this.memory === undefined) return undefined
-    const recalled = recall(queryMem(this.memory, text, repo, chatId))
+    const q = stripExternalRefs(text)
+    const recalled = recall(queryMem(this.memory, q, repo, chatId))
     if (recalled === '') return undefined
-    return asData(recalled)
+    return { origin: 'derived', body: recalled }
   }
 
   private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment, chatId: string, text: string): RoutedOutcome {

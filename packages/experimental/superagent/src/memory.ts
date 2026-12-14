@@ -25,6 +25,7 @@ export function openMemDb(memPath: string): MemDb {
       channel TEXT,
       body TEXT NOT NULL,
       confidence REAL NOT NULL DEFAULT 0.5,
+      trust TEXT NOT NULL DEFAULT 'local-verified',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE TABLE IF NOT EXISTS mem_episode (
@@ -52,6 +53,7 @@ export function openMemDb(memPath: string): MemDb {
       at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_journal_superseded ON mem_journal(superseded_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS uniq_mem_policy_active_repo ON mem_policy(repo) WHERE status='active';
     CREATE TABLE IF NOT EXISTS id_map (
       foreign_id TEXT NOT NULL,
       source TEXT NOT NULL,
@@ -63,18 +65,25 @@ export function openMemDb(memPath: string): MemDb {
     );
     CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(id UNINDEXED, body, repo UNINDEXED, channel UNINDEXED);
   `)
-  // ALTER TABLE 不支持 IF NOT EXISTS —— 旧库兼容：先查列再补 confidence。
+  // ALTER TABLE 不支持 IF NOT EXISTS —— 旧库兼容：先查列再补 confidence/trust。
   const cols = db.pragma('table_info(mem_raw)') as Array<{ name: string }>
   if (!cols.some((c) => c.name === 'confidence')) {
     db.exec('ALTER TABLE mem_raw ADD COLUMN confidence REAL NOT NULL DEFAULT 0.5')
   }
+  if (!cols.some((c) => c.name === 'trust')) {
+    db.exec("ALTER TABLE mem_raw ADD COLUMN trust TEXT NOT NULL DEFAULT 'local-verified'")
+  }
   return db
 }
 
-/** Append one raw record plus its FTS index; the only write verb on `mem_raw` (R-8). */
-export function appendNote(db: MemDb, ticketId: string, origin: string, body: string, repo?: string, channel?: string): void {
-  const result = db.prepare('INSERT INTO mem_raw (ticket_id, origin, repo, channel, body) VALUES (?, ?, ?, ?, ?)').run(ticketId, origin, repo ?? null, channel ?? null, body)
-  db.prepare('INSERT INTO mem_fts (id, body, repo, channel) VALUES (?, ?, ?, ?)').run(String(result.lastInsertRowid), body, repo ?? null, channel ?? null)
+/** Append one sanitized record plus its FTS index; the only write verb on `mem_raw` (R-8)。origin 收窄，body 强制 asData。 */
+export function appendNote(db: MemDb, ticketId: string, origin: 'derived' | 'external', body: string, repo?: string, channel?: string): void {
+  const safe = asData(body)
+  const tx = db.transaction(() => {
+    const result = db.prepare('INSERT INTO mem_raw (ticket_id, origin, repo, channel, body, confidence, trust) VALUES (?, ?, ?, ?, ?, 0.5, \'local-verified\')').run(ticketId, origin, repo ?? null, channel ?? null, safe.body)
+    db.prepare('INSERT INTO mem_fts (id, body, repo, channel) VALUES (?, ?, ?, ?)').run(String(result.lastInsertRowid), safe.body, repo ?? null, channel ?? null)
+  })
+  tx()
 }
 
 /** Escape a raw text into a safe FTS5 phrase query. */
@@ -86,38 +95,36 @@ function ftsQuery(text: string): string {
 export function queryMem(db: MemDb, text: string, repo?: string, channel?: string): MemRow[] {
   if (text.trim() === '') return []
   return db.prepare(`
-    SELECT m.body
+    SELECT f.body
     FROM mem_fts f
-    JOIN mem_raw m ON m.id = f.id
+    LEFT JOIN mem_raw m ON m.id = CAST(f.id AS INTEGER)
     WHERE f.mem_fts MATCH ?
       AND (? IS NULL OR f.repo = ?)
       AND (? IS NULL OR f.channel = ?)
-      AND m.confidence >= ?
+      AND COALESCE(m.confidence, 1.0) >= ?
     ORDER BY f.rank
     LIMIT ?
-  `).all(ftsQuery(text), repo ?? null, repo ?? null, channel ?? null, channel ?? null, MEM_L1A_MIN_CONFIDENCE, MEM_BUDGET.recallTopK) as MemRow[]
+  `).all(ftsQuery(text), repo ?? null, repo ?? null, channel ?? null, channel ?? null, MEM_BUDGET.l1aMinConfidence, MEM_BUDGET.recallTopK) as MemRow[]
 }
 
 /** PROMOTE 阈值（R-4：只推候选，不自动升 active）。 */
 export const PROMOTE_MIN_EPISODES = 3
-
-/** R7 信度门（MEM-L1a 指针层）：低于此信度的 mem_raw 原文不进 recall 注入（与 mem_policy 晋升阈值 0.7 分离）。 */
-export const MEM_L1A_MIN_CONFIDENCE = 0.4
 
 /** 落 MEM-L2 episode 并归纳到候选（只落不升）；失败工单只落 falsified 不进 policy。 */
 export function curateOnClose(db: MemDb, ticket: Ticket, reason: TicketClosedReason): string[] {
   const scope = ticket.mandate.allowedScope
   const repo = scope.repos[0] ?? null
   const channel = scope.channel ?? null
-  const body = scope.summary
-  const falsified = reason === 'completed' ? 0 : 1
+  if (reason !== 'completed') return []
+  const { body } = asData(scope.summary ?? '')
+  if (body === '') return []
 
+  const epId = randomUUID()
   db.prepare('INSERT INTO mem_episode (id, repo, channel, body, terminal_value, confidence, falsified, ticket_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(randomUUID(), repo, channel, body, null, 0, falsified, ticket.id, Date.now())
+    .run(epId, repo, channel, body, null, 0, 0, ticket.id, Date.now())
+  db.prepare('INSERT INTO mem_fts (id, body, repo, channel) VALUES (?, ?, ?, ?)').run('ep:' + epId, body, repo, channel)
 
-  if (falsified === 1) return []
-
-  const { c } = db.prepare('SELECT COUNT(*) AS c FROM mem_episode WHERE repo = ? AND body = ? AND falsified = 0').get(repo, body) as { c: number }
+  const { c } = db.prepare('SELECT COUNT(*) AS c FROM mem_episode WHERE repo IS ? AND body = ? AND falsified = 0').get(repo, body) as { c: number }
   if (c >= PROMOTE_MIN_EPISODES) {
     const id = randomUUID()
     db.prepare('INSERT INTO mem_policy (id, repo, body, success_rate, retention, confidence, status, evidence, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -129,14 +136,17 @@ export function curateOnClose(db: MemDb, ticket: Ticket, reason: TicketClosedRea
 
 /** 人审 PROMOTE：candidate→active（R-4 唯一跳板，绝不触碰 mandate 字段）。同 repo 旧 active 留痕 superseded。 */
 export function promote(db: MemDb, id: string, _by: 'human', _level: 'MEM-L3' | 'MEM-L4'): void {
-  const candidate = db.prepare("SELECT repo FROM mem_policy WHERE id = ? AND status = 'candidate'").get(id) as { repo: string | null } | undefined
-  if (candidate === undefined) return
-  const old = db.prepare("SELECT id FROM mem_policy WHERE repo = ? AND status = 'active'").get(candidate.repo) as { id: string } | undefined
-  if (old !== undefined) {
-    db.prepare("UPDATE mem_policy SET status = 'superseded' WHERE id = ?").run(old.id)
-    appendJournal(db, { supersededId: old.id, reason: 'superseded', detail: `superseded by ${id}` })
-  }
-  db.prepare("UPDATE mem_policy SET status = 'active' WHERE id = ? AND status = 'candidate'").run(id)
+  const tx = db.transaction(() => {
+    const c = db.prepare("SELECT repo FROM mem_policy WHERE id = ? AND status = 'candidate'").get(id) as { repo: string | null } | undefined
+    if (c === undefined) return
+    const old = db.prepare("SELECT id FROM mem_policy WHERE status = 'active' AND repo IS ?").get(c.repo) as { id: string } | undefined
+    if (old !== undefined && old.id !== id) {
+      db.prepare("UPDATE mem_policy SET status = 'superseded' WHERE id = ?").run(old.id)
+      appendJournal(db, { supersededId: old.id, reason: 'superseded', detail: `replaced by ${id}` })
+    }
+    db.prepare("UPDATE mem_policy SET status = 'active' WHERE id = ? AND status = 'candidate'").run(id)
+  })
+  tx()
 }
 
 /** 记忆 patch 白名单（R-6）：只许 summary/preference/note，Mandate 字段编译期不可达。 */
@@ -154,27 +164,30 @@ export function patchMem(db: MemDb, id: string, patch: MemPatch): void {
 
 /** 证伪一次；累计 ≥3 降级为 falsified（留痕不删，R-8），并写 journal 审计轨迹（R-15）。 */
 export function falsify(db: MemDb, id: string): void {
-  const row = db.prepare('SELECT falsified_count FROM mem_policy WHERE id = ?').get(id) as { falsified_count: number } | undefined
-  if (row === undefined) return
-  const next = row.falsified_count + 1
-  if (next >= 3) {
-    db.prepare("UPDATE mem_policy SET falsified_count = ?, status = 'falsified' WHERE id = ?").run(next, id)
-    appendJournal(db, { supersededId: id, reason: 'falsified', detail: 'falsified_count≥3' })
-  } else {
-    db.prepare('UPDATE mem_policy SET falsified_count = ? WHERE id = ?').run(next, id)
-  }
+  const tx = db.transaction(() => {
+    const row = db.prepare('SELECT falsified_count FROM mem_policy WHERE id = ?').get(id) as { falsified_count: number } | undefined
+    if (row === undefined) return
+    const next = row.falsified_count + 1
+    appendJournal(db, { supersededId: id, reason: 'falsified', detail: `falsified_count=${next}` })
+    if (next >= 3) {
+      db.prepare("UPDATE mem_policy SET falsified_count = ?, status = 'falsified' WHERE id = ?").run(next, id)
+    } else {
+      db.prepare('UPDATE mem_policy SET falsified_count = ? WHERE id = ?').run(next, id)
+    }
+  })
+  tx()
 }
 
 /** 一条 journal 留痕。 */
 export interface JournalEntry {
   readonly supersededId: string
-  readonly reason: 'falsified' | 'superseded' | 'demoted'
+  readonly reason: 'falsified' | 'superseded'
   readonly detail: string
   readonly at: string
 }
 
 /** R-15：只增不改，仅作审计轨迹，绝不进 recall。 */
-export function appendJournal(db: MemDb, e: { supersededId: string; reason: 'falsified' | 'superseded' | 'demoted'; detail: string }): void {
+export function appendJournal(db: MemDb, e: Omit<JournalEntry, 'at'>): void {
   db.prepare('INSERT INTO mem_journal (superseded_id, reason, detail) VALUES (?, ?, ?)').run(e.supersededId, e.reason, e.detail)
 }
 
@@ -198,6 +211,8 @@ export const MEM_BUDGET = {
   recallTopK: num(process.env.MEM_RECALL_TOPK, 8),
   /** 单条 mem_raw 落库硬上限（字节）= 总量 ÷ 条数，可被 env 单独覆盖 */
   entryMaxBytes: num(process.env.MEM_ENTRY_MAX_BYTES, Math.floor((8 * 1024) / 8)),
+  /** 召回信度门（跟 policy 晋升 0.7 是两根轴，别混） */
+  l1aMinConfidence: num(process.env.MEM_L1A_MIN_CONFIDENCE, 0.4),
 } as const
 
 /** Byte-truncate at a character boundary, never splitting a char (FC-5). */
