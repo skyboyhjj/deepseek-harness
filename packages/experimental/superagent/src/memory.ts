@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { stripExternalRefs } from './source.ts'
 import type { Ticket, TicketClosedReason } from './types.ts'
+import { FailClosed, type TrustLevel } from './portable/manifest.ts'
 
 /** A live `better-sqlite3` database handle. */
 export type MemDb = Database.Database
@@ -76,14 +77,38 @@ export function openMemDb(memPath: string): MemDb {
   return db
 }
 
-/** Append one sanitized record plus its FTS index; the only write verb on `mem_raw` (R-8)。origin 收窄，body 强制 asData。 */
-export function appendNote(db: MemDb, ticketId: string, origin: 'derived' | 'external', body: string, repo?: string, channel?: string): void {
-  const safe = asData(body)
-  const tx = db.transaction(() => {
-    const result = db.prepare('INSERT INTO mem_raw (ticket_id, origin, repo, channel, body, confidence, trust) VALUES (?, ?, ?, ?, ?, 0.5, \'local-verified\')').run(ticketId, origin, repo ?? null, channel ?? null, safe.body)
-    db.prepare('INSERT INTO mem_fts (id, body, repo, channel) VALUES (?, ?, ?, ?)').run(String(result.lastInsertRowid), safe.body, repo ?? null, channel ?? null)
+/** 写 mem_raw 的唯一原语入参；origin（出身轴）与 trust（信任轴）正交，绝不互塞。 */
+export interface MemRawRec {
+  readonly ticketId: string
+  readonly origin: 'derived' | 'external'
+  readonly body: string
+  readonly repo?: string | null
+  readonly channel?: string | null
+  readonly confidence?: number
+  readonly trust?: TrustLevel
+}
+
+/** 唯一写 mem_raw 出口：asData 剥壳，空则 Fail-Closed，mem_raw + mem_fts 同事务。 */
+export function insertMemRaw(db: MemDb, r: MemRawRec): number {
+  const safe = asData(r.body)
+  if (!safe.body) throw new FailClosed('empty-after-asData')
+  const tx = db.transaction((): number => {
+    const res = db.prepare(
+      `INSERT INTO mem_raw (ticket_id, origin, repo, channel, body, confidence, trust)
+       VALUES (?,?,?,?,?, COALESCE(?,0.5), COALESCE(?,'local-verified'))`
+    ).run(r.ticketId, r.origin, r.repo ?? null, r.channel ?? null,
+          truncateBytes(safe.body, MEM_BUDGET.entryMaxBytes), r.confidence ?? null, r.trust ?? null)
+    const id = Number(res.lastInsertRowid)
+    db.prepare('INSERT INTO mem_fts (id, body, repo, channel) VALUES (?,?,?,?)')
+      .run(String(id), safe.body, r.repo ?? null, r.channel ?? null)
+    return id
   })
-  tx()
+  return tx()
+}
+
+/** Append one sanitized record plus its FTS index (R-8)；签名不动，函数体改调唯一原语。 */
+export function appendNote(db: MemDb, ticketId: string, origin: 'derived' | 'external', body: string, repo?: string, channel?: string): void {
+  insertMemRaw(db, { ticketId, origin, body, repo: repo ?? null, channel: channel ?? null })
 }
 
 /** Escape a raw text into a safe FTS5 phrase query. */

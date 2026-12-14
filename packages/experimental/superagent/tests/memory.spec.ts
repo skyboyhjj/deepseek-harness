@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { SuperagentEngine } from '../src/engine.ts'
-import { appendJournal, appendNote, asData, curateOnClose, falsify, journalOf, MEM_BUDGET, openMemDb, patchMem, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
+import { appendNote, asData, curateOnClose, falsify, journalOf, MEM_BUDGET, openMemDb, patchMem, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
 import type { Mandate } from '../src/types.ts'
 
 function mandate(): Mandate {
