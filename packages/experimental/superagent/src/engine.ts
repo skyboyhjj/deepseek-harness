@@ -72,6 +72,8 @@ export interface SuperagentEngineOptions {
   readonly now?: () => number
   /** Called after a ticket enters `closed`, after the `turn/end` tail commits. */
   readonly onTicketClosed?: (ticket: Ticket, reason: TicketClosedReason) => void
+  /** Called after a ticket's approval commits (the `approved` transient passes). */
+  readonly onApproved?: (ticket: Ticket) => void
 }
 
 /** Execute one outbox effect; throws {@link RetryableError} or a fatal error. */
@@ -113,11 +115,13 @@ export class SuperagentEngine {
   private readonly store: Store
   private readonly now: () => number
   private readonly onTicketClosed: ((ticket: Ticket, reason: TicketClosedReason) => void) | undefined
+  private readonly onApproved: ((ticket: Ticket) => void) | undefined
 
   constructor(options: SuperagentEngineOptions = {}) {
     this.store = createStore()
     this.now = options.now ?? (() => Date.now())
     this.onTicketClosed = options.onTicketClosed
+    this.onApproved = options.onApproved
   }
 
   /** Outgoing exec edges; `rejected` and `fail_closed` have none (Fail-Closed). */
@@ -369,7 +373,7 @@ export class SuperagentEngine {
    * @returns The running ticket.
    */
   approveTicket(ticketId: TicketId): Ticket {
-    return this.transact((store) => {
+    const { result } = this.transact((store) => {
       const ticket = this.requireTicket(store, ticketId)
       this.requireExec(ticket, 'asked')
       const approved = this.nextExec(ticket, 'approved')
@@ -377,7 +381,9 @@ export class SuperagentEngine {
       const running = this.nextExec(approved, 'running')
       store.tickets.set(ticketId, running)
       return { result: running, effects: [] }
-    }).result
+    })
+    this.onApproved?.(result)
+    return result
   }
 
   /**

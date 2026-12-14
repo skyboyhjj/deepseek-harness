@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { appendNote, asData, MEM_BUDGET, openMemDb, recall, truncateBytes } from '../src/memory.ts'
+import { SuperagentEngine } from '../src/engine.ts'
+import { appendNote, asData, curateOnClose, MEM_BUDGET, openMemDb, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
+import type { Mandate } from '../src/types.ts'
+
+function mandate(): Mandate {
+  return {
+    source: 'group-message',
+    matchedRules: [],
+    allowedScope: { summary: 'test', repos: ['order-svc'], channel: 'ops' },
+    verbs: ['read'],
+    policyVersion: 0,
+    preconditions: [],
+  }
+}
 
 describe('openMemDb + appendNote（MEM-1）', () => {
   it('建全量 schema（mem_raw/episode/policy/skill/fts）', () => {
@@ -58,5 +71,61 @@ describe('recall（MEM-3 总量尺）', () => {
   it('topK 封顶：只取前 N 条', () => {
     const rows = Array.from({ length: 20 }, (_, i) => ({ body: `r${i}` }))
     expect(recall(rows, 3)).toBe('r0\nr1\nr2')
+  })
+})
+
+describe('queryMem（MEM-3 scope 门 FTS5）', () => {
+  it('appendNote 写入 mem_fts，queryMem 按 repo 过滤', () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'derived', 'hello world', 'order-svc')
+    appendNote(db, 'tkt-2', 'derived', 'hello world', 'other-svc')
+    expect(queryMem(db, 'hello', 'order-svc')).toHaveLength(1)
+    expect(queryMem(db, 'hello')).toHaveLength(2)
+  })
+
+  it('scope 门抠不到 → 返 []（R-9）', () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'derived', 'secret key', 'other-svc')
+    expect(queryMem(db, 'secret', 'order-svc')).toEqual([])
+  })
+})
+
+describe('curateOnClose + promote（MEM-3 归纳 + 人审）', () => {
+  it('3 条同类 episode → mem_policy candidate（不是 active）', () => {
+    const db = openMemDb(':memory:')
+    for (let i = 0; i < 3; i++) {
+      const engine = new SuperagentEngine()
+      const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+      const ticket = engine.createTicket({ threadId: thread.id, mandate: mandate() }).ticket
+      curateOnClose(db, ticket, 'completed')
+    }
+    const policy = db.prepare('SELECT status FROM mem_policy').all() as Array<{ status: string }>
+    expect(policy).toHaveLength(1)
+    expect(policy[0]!.status).toBe('candidate')
+  })
+
+  it('fail_closed 工单只落 falsified 不进 policy', () => {
+    const db = openMemDb(':memory:')
+    const engine = new SuperagentEngine()
+    const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+    const ticket = engine.createTicket({ threadId: thread.id, mandate: mandate() }).ticket
+    curateOnClose(db, ticket, 'fail_closed')
+    const episode = db.prepare('SELECT falsified FROM mem_episode WHERE ticket_id = ?').get(ticket.id) as { falsified: number }
+    expect(episode.falsified).toBe(1)
+    expect(db.prepare('SELECT id FROM mem_policy').all()).toHaveLength(0)
+  })
+
+  it('promote：candidate → active', () => {
+    const db = openMemDb(':memory:')
+    for (let i = 0; i < 3; i++) {
+      const engine = new SuperagentEngine()
+      const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+      const ticket = engine.createTicket({ threadId: thread.id, mandate: mandate() }).ticket
+      curateOnClose(db, ticket, 'completed')
+    }
+    const candidate = db.prepare("SELECT id FROM mem_policy WHERE status = 'candidate'").get() as { id: string }
+    promote(db, candidate.id, 'human', 'MEM-L3')
+    const row = db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(candidate.id) as { status: string }
+    expect(row.status).toBe('active')
   })
 })
