@@ -9,6 +9,7 @@
 import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
 import { SourceAdapter, stripExternalRefs, stripStamp, type SourceMessage } from './source.ts'
+import { asData, queryMem, recall, type MemDb } from './memory.ts'
 import type {
   AllowedScope,
   Assessment,
@@ -184,6 +185,8 @@ export interface RoutedOutcome {
   readonly verdictReason?: string
   /** Present only when the router opened a ticket (`accept`). */
   readonly ticket?: Ticket
+  /** Memory recall stamped as a data slot; never feeds gate/assess/decision (R-5/R-13). */
+  readonly note?: { readonly origin: 'derived'; readonly body: string }
 }
 
 /** Result of delivering a follow-up directly to its subscribed ticket. */
@@ -251,6 +254,7 @@ export class SuperagentRouter {
     engine: SuperagentEngine,
     private readonly policy: RouterPolicy = {},
     private readonly caps: { vision?: boolean } = { vision: false },
+    private readonly memory?: MemDb,
   ) {
     this.sources = new SourceAdapter(engine.forSources())
     this.session = engine.forMainSession()
@@ -295,16 +299,25 @@ export class SuperagentRouter {
     return this.routeInert(trigger, thread, gate)
   }
 
+  /** Recall scoped memory into a data slot; never enters gate/assess/decision (R-5/R-13). */
+  private recallNote(text: string, repo: string | undefined, chatId: string): RoutedOutcome['note'] {
+    if (this.memory === undefined) return undefined
+    const recalled = recall(queryMem(this.memory, text, repo, chatId))
+    if (recalled === '') return undefined
+    return asData(recalled)
+  }
+
   private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment, chatId: string, text: string): RoutedOutcome {
     const verdict = decide('explicit-request', assessment)
     const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
+    const note = this.recallNote(text, assessment.repo, chatId)
     if (verdict.kind !== 'accept') {
       const v: RouteVerdictKind = verdict.kind === 'stop' && verdict.reason?.includes('undecided') ? 'escalate' : 'silent'
-      const deny = (reason: string): RoutedOutcome => ({ kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'deny_approval', verdictReason: `approval-required:${reason}` })
+      const deny = (reason: string): RoutedOutcome => ({ kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'deny_approval', verdictReason: `approval-required:${reason}`, ...(note === undefined ? {} : { note }) })
       if (v === 'silent' && APPROVAL_REQUIRED.test(text)) return deny('merge')
       if (v === 'silent' && SHELL_EXEC_REQUIRED.test(text)) return deny('shell-exec')
       if (v === 'silent' && WORKDIR_WRITE_RE.test(text)) return deny('workdir-escape')
-      return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: v, ...(verdict.reason === undefined ? {} : { verdictReason: verdict.reason }) }
+      return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: v, ...(verdict.reason === undefined ? {} : { verdictReason: verdict.reason }), ...(note === undefined ? {} : { note }) }
     }
     const allowedScope: AllowedScope = {
       summary: this.policy.allowedScope ?? DEFAULT_ALLOWED_SCOPE,
@@ -315,7 +328,7 @@ export class SuperagentRouter {
       threadId: thread.id,
       mandate: buildMandate(trigger.source, assessment, allowedScope),
     })
-    return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'accept', ticket }
+    return { kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'accept', ticket, ...(note === undefined ? {} : { note }) }
   }
 
   private routeInert(trigger: Trigger, thread: Thread, gate: GateResult): RoutedOutcome {

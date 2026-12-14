@@ -8,6 +8,7 @@
 import { SuperagentEngine, type DrainOutboxResult, type SuperagentEngineOptions } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
 import { SuperagentRouter, type RouteOutcome, type RouterPolicy } from './router.ts'
+import type { MemDb } from './memory.ts'
 import type { SourceMessage } from './source.ts'
 import { Channel } from './channel.ts'
 import { WorkerPool, type Worker } from './worker.ts'
@@ -26,6 +27,7 @@ import type {
 export interface SuperagentHarnessOptions {
   readonly engine?: SuperagentEngineOptions
   readonly policy?: RouterPolicy
+  readonly memory?: MemDb
   readonly workdir?: Workdir
   readonly worker?: Worker
   readonly channel?: Channel
@@ -69,7 +71,7 @@ export class SuperagentHarness {
   /** Wire the router, pool, workdir, and channel over one engine. */
   private wire(engine: SuperagentEngine, options: SuperagentHarnessOptions): void {
     this.engine = engine
-    this.router = new SuperagentRouter(engine, options.policy)
+    this.router = new SuperagentRouter(engine, options.policy, undefined, options.memory)
     this.session = engine.forMainSession()
     this.workdir = options.workdir ?? new MemoryWorkdir()
     this.channel = options.channel ?? new Channel()
