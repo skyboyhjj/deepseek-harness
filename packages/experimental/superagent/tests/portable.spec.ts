@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { appendNote, asData, insertMemRaw, openMemDb, queryMem } from '../src/memory.ts'
 import { exportPkg } from '../src/portable/export.ts'
 import { importPkg } from '../src/portable/import.ts'
-import { canonicalSignedFields, verifyTrust } from '../src/portable/keys.ts'
+import { canonicalSignedFields, verifyTrust, type TrustedKeys } from '../src/portable/keys.ts'
 import { FailClosed, HMPKG_SCHEMA_VERSION, parseManifest, type PortableManifest } from '../src/portable/manifest.ts'
 import { DupEntry, EntryEscape, LinkEntry, TooDeep, ZipBomb, safeEntry, stageZip } from '../src/portable/stage.ts'
 
@@ -221,7 +221,7 @@ describe('portable stage', () => {
 describe('portable keys', () => {
   const payload = payloadOf([{ foreignId: 'f-1', body: 'hello', repo: 'x' }])
   const { pub, priv } = keypair()
-  const keys = { 'test-key': pub }
+  const keys: TrustedKeys = { 'test-key': { pub, status: 'active' } }
 
   it('N2 digest 不符 → 拒整包', () => {
     const m = baseManifest(payload)
@@ -259,11 +259,28 @@ describe('portable keys', () => {
     expect(verifyTrust(appended, payload, keys)).toBe('trusted-import')
   })
 
-  it('P1 local-self 自签合法包 → trusted-import', () => {
+  it('P1 active 锚自签合法包 → trusted-import', () => {
     const m: PortableManifest = { ...baseManifest(payload), keyId: 'test-key', signedFields: SIGNED_FIELDS }
     const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
     expect(verifyTrust({ ...m, sourceSignature: sig }, payload, keys)).toBe('trusted-import')
   })
+
+  it('R1 superseded 锚验签 → untrusted-import（过期≠伪造，降级不拒）', () => {
+    const old = keypair()
+    const m: PortableManifest = { ...baseManifest(payload), keyId: 'old-dev', signedFields: SIGNED_FIELDS }
+    const sig = cryptoSign(null, canonicalSignedFields(m), old.priv).toString('base64url')
+    expect(verifyTrust({ ...m, sourceSignature: sig }, payload, { 'old-dev': { pub: old.pub, status: 'superseded' } })).toBe('untrusted-import')
+  })
+
+  it('R5 同锚 active→superseded → trusted 掉 untrusted（只认 active）', () => {
+    const m: PortableManifest = { ...baseManifest(payload), keyId: 'test-key', signedFields: SIGNED_FIELDS }
+    const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
+    const signed = { ...m, sourceSignature: sig }
+    expect(verifyTrust(signed, payload, { 'test-key': { pub, status: 'active' } })).toBe('trusted-import')
+    expect(verifyTrust(signed, payload, { 'test-key': { pub, status: 'superseded' } })).toBe('untrusted-import')
+  })
+
+  it.todo('真锚待发：配 HMPKG_LOCAL_SELF_KEY + 真公钥后，P1 走进仓 policy/keys/trusted-keys.json 实跑')
 })
 
 // ────────────────────────────────────────────────────────────────
@@ -302,7 +319,7 @@ describe('portable import/export', () => {
   it('P1 trusted 自签包 → trusted + conf 0.5', () => {
     const db = openMemDb(':memory:')
     const zip = signedPackage(payloadOf([{ foreignId: 'f-1', body: 'trusted note', repo: 'order-svc' }]), { pub, priv })
-    const report = importPkg(db, zip, { by: 'human', trustedKeys: { 'test-key': pub } })
+    const report = importPkg(db, zip, { by: 'human', trustedKeys: { 'test-key': { pub, status: 'active' } } })
     expect(report.trust).toBe('trusted-import')
     const row = db.prepare('SELECT confidence, trust, origin FROM mem_raw WHERE id = 1').get() as { confidence: number; trust: string; origin: string }
     expect(row.confidence).toBe(0.5)
@@ -361,7 +378,7 @@ describe('portable import/export', () => {
     const db = openMemDb(':memory:')
     appendNote(db, 't-local', 'derived', 'local note', 'order-svc')
     importPkg(db, makePackage(payloadOf([{ foreignId: 'f-unsigned', body: 'unsigned note', repo: 'order-svc' }])), { by: 'human' })
-    importPkg(db, signedPackage(payloadOf([{ foreignId: 'f-trusted', body: 'trusted note', repo: 'order-svc' }]), { pub, priv }), { by: 'human', trustedKeys: { 'test-key': pub } })
+    importPkg(db, signedPackage(payloadOf([{ foreignId: 'f-trusted', body: 'trusted note', repo: 'order-svc' }]), { pub, priv }), { by: 'human', trustedKeys: { 'test-key': { pub, status: 'active' } } })
 
     const byTicket = (id: string): number => (db.prepare('SELECT confidence FROM mem_raw WHERE ticket_id = ?').get(id) as { confidence: number }).confidence
     expect(byTicket('t-local')).toBe(0.5)

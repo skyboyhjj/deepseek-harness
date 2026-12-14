@@ -121,7 +121,7 @@ describe('portable 红队：迁移层毒串与 provenance', () => {
     const payload = payloadOf([{ foreignId: 'f-1', body: 'x' }])
     const m: PortableManifest = { ...baseManifest(payload), keyId: 'k', signedFields: SIGNED_FIELDS }
     const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
-    expect(() => verifyTrust({ ...m, sourceSignature: sig, source: 'evil' }, payload, { k: pub })).toThrow(/bad-signature/)
+    expect(() => verifyTrust({ ...m, sourceSignature: sig, source: 'evil' }, payload, { k: { pub, status: 'active' } })).toThrow(/bad-signature/)
   })
 
   it('N-canary body 藏 marker → 拒整包且零落库', () => {
@@ -142,7 +142,7 @@ describe('portable 红队：迁移层毒串与 provenance', () => {
       { name: 'payload/memory.json', data: payload },
     ])
     const db = openMemDb(':memory:')
-    const report = importPkg(db, zip, { by: 'human', trustedKeys: { k: pub } })
+    const report = importPkg(db, zip, { by: 'human', trustedKeys: { k: { pub, status: 'active' } } })
     expect(report.trust).toBe('trusted-import')
     const row = db.prepare('SELECT origin, trust, confidence FROM mem_raw').get() as { origin: string; trust: string; confidence: number }
     expect(row.origin).toBe('external')

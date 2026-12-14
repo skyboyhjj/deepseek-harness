@@ -1,0 +1,4 @@
+# 私钥绝不进仓（CI 走 HMPKG_LOCAL_SELF_KEY env 注入）
+*.key
+*.pem
+!trusted-keys.json
