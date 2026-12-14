@@ -127,8 +127,15 @@ export function curateOnClose(db: MemDb, ticket: Ticket, reason: TicketClosedRea
   return []
 }
 
-/** 人审 PROMOTE：candidate→active（R-4 唯一跳板，绝不触碰 mandate 字段）。 */
+/** 人审 PROMOTE：candidate→active（R-4 唯一跳板，绝不触碰 mandate 字段）。同 repo 旧 active 留痕 superseded。 */
 export function promote(db: MemDb, id: string, _by: 'human', _level: 'MEM-L3' | 'MEM-L4'): void {
+  const candidate = db.prepare("SELECT repo FROM mem_policy WHERE id = ? AND status = 'candidate'").get(id) as { repo: string | null } | undefined
+  if (candidate === undefined) return
+  const old = db.prepare("SELECT id FROM mem_policy WHERE repo = ? AND status = 'active'").get(candidate.repo) as { id: string } | undefined
+  if (old !== undefined) {
+    db.prepare("UPDATE mem_policy SET status = 'superseded' WHERE id = ?").run(old.id)
+    appendJournal(db, { supersededId: old.id, reason: 'superseded', detail: `superseded by ${id}` })
+  }
   db.prepare("UPDATE mem_policy SET status = 'active' WHERE id = ? AND status = 'candidate'").run(id)
 }
 
@@ -145,16 +152,35 @@ export function patchMem(db: MemDb, id: string, patch: MemPatch): void {
     .run(patch.summary ?? null, patch.preference ?? null, patch.note ?? null, id)
 }
 
-/** 证伪一次；累计 ≥3 降级为 falsified（留痕不删，R-8）。 */
+/** 证伪一次；累计 ≥3 降级为 falsified（留痕不删，R-8），并写 journal 审计轨迹（R-15）。 */
 export function falsify(db: MemDb, id: string): void {
   const row = db.prepare('SELECT falsified_count FROM mem_policy WHERE id = ?').get(id) as { falsified_count: number } | undefined
   if (row === undefined) return
   const next = row.falsified_count + 1
   if (next >= 3) {
     db.prepare("UPDATE mem_policy SET falsified_count = ?, status = 'falsified' WHERE id = ?").run(next, id)
+    appendJournal(db, { supersededId: id, reason: 'falsified', detail: 'falsified_count≥3' })
   } else {
     db.prepare('UPDATE mem_policy SET falsified_count = ? WHERE id = ?').run(next, id)
   }
+}
+
+/** 一条 journal 留痕。 */
+export interface JournalEntry {
+  readonly supersededId: string
+  readonly reason: 'falsified' | 'superseded' | 'demoted'
+  readonly detail: string
+  readonly at: string
+}
+
+/** R-15：只增不改，仅作审计轨迹，绝不进 recall。 */
+export function appendJournal(db: MemDb, e: { supersededId: string; reason: 'falsified' | 'superseded' | 'demoted'; detail: string }): void {
+  db.prepare('INSERT INTO mem_journal (superseded_id, reason, detail) VALUES (?, ?, ?)').run(e.supersededId, e.reason, e.detail)
+}
+
+/** 查某条目的替换轨迹，时间正序（id 单调）。 */
+export function journalOf(db: MemDb, id: string): JournalEntry[] {
+  return db.prepare('SELECT superseded_id AS supersededId, reason, detail, at FROM mem_journal WHERE superseded_id = ? ORDER BY id').all(id) as JournalEntry[]
 }
 
 // ────────────────────────────────────────────────────────────────

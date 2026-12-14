@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SuperagentEngine } from '../src/engine.ts'
-import { appendNote, asData, curateOnClose, falsify, MEM_BUDGET, openMemDb, patchMem, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
+import { appendJournal, appendNote, asData, curateOnClose, falsify, journalOf, MEM_BUDGET, openMemDb, patchMem, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
 import type { Mandate } from '../src/types.ts'
 
 function mandate(): Mandate {
@@ -222,5 +222,48 @@ describe('刀 0 schema + 信度门（M0-1~M0-6）', () => {
     expect(policy).toHaveLength(1)
     expect(policy[0]!.status).toBe('candidate')
     expect(policy[0]!.confidence).toBe(0.7)
+  })
+})
+
+describe('刀 1 journal 审计轨迹（MEM-8/MEM-9）', () => {
+  function makeCandidateWith(db: ReturnType<typeof openMemDb>, summary: string): string {
+    for (let i = 0; i < 3; i++) {
+      const engine = new SuperagentEngine()
+      const { thread } = engine.recordTrigger({ source: 'group-message', payload: {} })
+      const m = mandate()
+      const ticket = engine.createTicket({ threadId: thread.id, mandate: { ...m, allowedScope: { ...m.allowedScope, summary } } }).ticket
+      curateOnClose(db, ticket, 'completed')
+    }
+    return (db.prepare("SELECT id FROM mem_policy WHERE status = 'candidate'").get() as { id: string }).id
+  }
+
+  it('MEM-8 falsify 3 次降级 → journal 留 falsified、原行仍在', () => {
+    const db = openMemDb(':memory:')
+    const id = makeCandidateWith(db, 'test')
+    falsify(db, id)
+    falsify(db, id)
+    falsify(db, id)
+
+    const journal = journalOf(db, id)
+    expect(journal).toHaveLength(1)
+    expect(journal[0]!.reason).toBe('falsified')
+    expect(db.prepare('SELECT id FROM mem_policy WHERE id = ?').get(id)).toBeTruthy()
+  })
+
+  it('MEM-9 promote 取代旧 active → journal 留 superseded、旧行不删', () => {
+    const db = openMemDb(':memory:')
+    const idA = makeCandidateWith(db, 'a')
+    promote(db, idA, 'human', 'MEM-L3')
+    const idB = makeCandidateWith(db, 'b')
+    promote(db, idB, 'human', 'MEM-L3')
+
+    const journal = journalOf(db, idA)
+    expect(journal).toHaveLength(1)
+    expect(journal[0]!.reason).toBe('superseded')
+
+    const old = db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(idA) as { status: string }
+    expect(old.status).toBe('superseded')
+    expect(db.prepare('SELECT id FROM mem_policy WHERE id = ?').get(idA)).toBeTruthy()
+    expect((db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(idB) as { status: string }).status).toBe('active')
   })
 })
