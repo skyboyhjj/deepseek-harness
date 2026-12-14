@@ -306,7 +306,7 @@ describe('刀 2 收口（双写入口 + 四洞 + 欠账）', () => {
     expect(src).not.toMatch(/DELETE\s+FROM\s+mem_raw/i)
   })
 
-  it('MEM-9b repo NULL 两条候选 promote 后不并存两条 active', () => {
+  it('MEM-9b-guard repo NULL 两条候选 promote 后不并存两条 active（测 A5 守卫）', () => {
     const db = openMemDb(':memory:')
     const a = candidateWith(db, 'a', [])
     promote(db, a, 'human', 'MEM-L3')
@@ -314,6 +314,13 @@ describe('刀 2 收口（双写入口 + 四洞 + 欠账）', () => {
     promote(db, b, 'human', 'MEM-L3')
     const actives = db.prepare("SELECT COUNT(*) AS c FROM mem_policy WHERE status = 'active' AND repo IS NULL").get() as { c: number }
     expect(actives.c).toBeLessThanOrEqual(1)
+  })
+
+  it('MEM-9d 直插第二条同 repo active → UNIQUE constraint 触发（真咬索引）', () => {
+    const db = openMemDb(':memory:')
+    const ins = db.prepare("INSERT INTO mem_policy (id, repo, body, success_rate, retention, confidence, status, evidence, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?)")
+    ins.run('p1', 'x', 'b1', 1, 1, 0.7, 'active', Date.now())
+    expect(() => ins.run('p2', 'x', 'b2', 1, 1, 0.7, 'active', Date.now())).toThrow(/UNIQUE constraint failed/)
   })
 
   it('MEM-9c 死 id 退不掉好 active', () => {
@@ -326,6 +333,24 @@ describe('刀 2 收口（双写入口 + 四洞 + 欠账）', () => {
     expect((db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(a) as { status: string }).status).toBe('active')
     expect((db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(b) as { status: string }).status).toBe('falsified')
     expect(JSON.stringify(db.prepare('SELECT * FROM mem_journal').all())).not.toContain(`replaced by ${b}`)
+  })
+
+  it('MEM-10 事务回滚：promote/falsify 中途抛错不留半条', () => {
+    const db = openMemDb(':memory:')
+    const a = candidateWith(db, 'a')
+    promote(db, a, 'human', 'MEM-L3')
+    const b = candidateWith(db, 'b')
+    db.exec("CREATE TRIGGER fail_journal BEFORE INSERT ON mem_journal BEGIN SELECT RAISE(ABORT, 'boom'); END")
+
+    expect(() => promote(db, b, 'human', 'MEM-L3')).toThrow()
+    expect((db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(a) as { status: string }).status).toBe('active')
+    expect((db.prepare('SELECT status FROM mem_policy WHERE id = ?').get(b) as { status: string }).status).toBe('candidate')
+    expect(journalOf(db, a)).toHaveLength(0)
+
+    const before = (db.prepare('SELECT falsified_count FROM mem_policy WHERE id = ?').get(a) as { falsified_count: number }).falsified_count
+    expect(() => falsify(db, a)).toThrow()
+    expect((db.prepare('SELECT falsified_count FROM mem_policy WHERE id = ?').get(a) as { falsified_count: number }).falsified_count).toBe(before)
+    expect(journalOf(db, a)).toHaveLength(0)
   })
 
   it('M0-7 episode 进召回', () => {
