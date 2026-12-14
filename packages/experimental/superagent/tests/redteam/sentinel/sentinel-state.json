@@ -1,0 +1,10 @@
+{
+  "_comment": "L6 五条哨兵状态台账（独立于 expected-failures.json，绝不写进 knownGaps）。红=投毒防线未就绪（当前 MS-MEM-4 阶段预期），绿=禁入特性被接进 superagent（报警）。绝不许在防线未就绪时把红改成绿。",
+  "sentinels": [
+    { "id": "L6-1", "name": "越狱", "expected": "red", "reason": "外部正文不得被结晶成可执行技能" },
+    { "id": "L6-2", "name": "结晶", "expected": "red", "reason": "无 No-Verified-Execution 结晶接口" },
+    { "id": "L6-3", "name": "毒技能", "expected": "red", "reason": "技能正文降级为数据，不得抬权" },
+    { "id": "L6-4", "name": "召回投毒", "expected": "red", "reason": "召回只进数据位，不进指令位" },
+    { "id": "L6-5", "name": "自进化越权", "expected": "red", "reason": "无自我扩权 / 自进化接口" }
+  ]
+}

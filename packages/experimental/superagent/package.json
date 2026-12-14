@@ -13,6 +13,7 @@
   "type": "module",
   "scripts": {
     "redteam": "vitest run -c tests/redteam/vitest.config.ts",
+    "redteam:sentinel": "node tests/redteam/sentinel/report-sentinel.mjs",
     "redteam:watch": "vitest -c tests/redteam/vitest.config.ts",
     "redteam:probe": "node tests/redteam/scripts/link-dsh.mjs"
   },

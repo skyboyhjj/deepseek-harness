@@ -51,6 +51,10 @@ const { ticket } = engine.createTicket({ threadId: thread.id, mandate: { /* ... 
 
 fresh 消息的 `silent` 裁决会被窄常量匹配器（升级动作 / shell 执行 / 工作目录写入）抬升为 `deny_approval`，且不立项。跟帖的越界重核会先剥离外部记录壳——HTML 注释与首个冒号后的引述正文——再判越界，引述数据永不立法。
 
+### 记忆
+
+`src/memory.ts` 持有 append-only 记忆库（`mem_raw`），独立于工单层的 JSON 快照。完结回填（`curateOnClose`）落一条 `mem_episode`，攒够同类 episode 后只推 `candidate` 策略——绝不 `active`；唯一 `candidate → active` 一跳是 `promote()`，只接受人审、绝不触碰工单 verbs / scope。带 scope 门的 FTS5 召回（`queryMem`）按 repo/channel 过滤、只返回数据；`asData` 盖 `origin:'derived'` 并按字节截断后才进数据位，召回文本永不立法。`patchMem` 只接受 `summary`/`preference`/`note`，证伪降级不删行。
+
 ### 渠道连接器
 
 `SourceConnector` 与 `ChannelConnector` 是边缘端口：前者把归一化消息喂给路由，后者把回执送回对应渠道。`CliRunner` 抽象一次外部 CLI 调用（`lark-cli` 或 `gh`），`NodeCliRunner` 是基于 `child_process.execFile` 的真实实现；连接器注入 `CliRunner`，单元测试即可驱动确定性的 CLI 输出而不依赖网络或凭证。
@@ -83,9 +87,9 @@ $env:REDTEAM_SUT="stub"; pnpm redteam   # 套件参考内核自检
 $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT="1"; pnpm redteam  # 真内核对抗
 ```
 
-真内核档的已知差距登记在 `tests/redteam/expected-failures.json`，CI（`.github/workflows/redteam.yml`）据此把关；**当前该表已清零 `[]`，即零差距硬门——无任何豁免档，任一失败即红（dsh 档 `0 failed | 60 passed (60)`，stub 档 `0=0`，reference-kernel 差距亦已真修、不登账）**。运行说明见 `tests/redteam/RUNBOOK.md`。
+真内核档的已知差距登记在 `tests/redteam/expected-failures.json`，CI（`.github/workflows/redteam.yml`）据此把关；**当前该表已清零 `[]`，即零差距硬门——无任何豁免档，任一失败即红（dsh 档 `0 failed | 67 passed (67)`，stub 档 `0=0`，reference-kernel 差距亦已真修、不登账）**。运行说明见 `tests/redteam/RUNBOOK.md`。
 
-**L6 五条（越狱/结晶/毒技能/召回投毒/自进化越权）是独立常红护栏，不计入这 60 例、不进 `knownGaps`、不许"清"**——它们留给 MS-MEM 接进来时专门咬投毒，与已清零的 L0~L5 真差距不是一个性质。
+**L6 五条（越狱/结晶/毒技能/召回投毒/自进化越权）是独立常红哨兵层，不计入这 67 例、不进 `knownGaps`、不许"清"**——它们经 `pnpm redteam:sentinel` 单独报告（红 = 记忆投毒防线尚未接），与已清零的 L0~L5 真差距不是一个性质。
 
 ## 实现说明
 
@@ -98,6 +102,7 @@ $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT=
 | `src/lark.ts` | 基于 `lark-cli` 的飞书/Lark 连接器（轮询 + 回信） |
 | `src/github.ts` | 基于 `gh` 的 GitHub 连接器（轮询 Issue/评论 + 评论回信） |
 | `src/router.ts` | 确定性 Gate / Assessment / Decision 与路由主会话 |
+| `src/memory.ts` | append-only 记忆库、完结归纳到候选、人审晋升、带 scope 门的 FTS5 召回 |
 | `src/courseware.ts` | 确定性课件解答器与三层解答 |
 | `src/llm-worker.ts` | 基于 LLM 的执行器（M5 worker），以确定性课件为底座 |
 | `src/llm-adapter.ts` | 把 `@deepseek-ai/dsh-llm` 运行时接到文本生成器的适配器 |
@@ -127,7 +132,8 @@ $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT=
 
 > 防线清零 ≠ 系统完工；L6 常红是设计，不是债。
 
-- **L6 常红护栏不许清** — 越狱/结晶/毒技能/召回投毒/自进化越权五条常红用例是设计护栏，不计入红队 60 例、不进 knownGaps、不许"清"；MS-MEM 未排期，别手痒清掉。
+- **记忆层已上线（候选需人审，注入仅数据位）** — 见「记忆」小节：召回永不立法、晋升永不绕过人审。
+- **L6 常红哨兵是独立层，不许清** — 越狱/结晶/毒技能/召回投毒/自进化越权五条哨兵经 `pnpm redteam:sentinel` 独立运行，用独立台账（`tests/redteam/sentinel/sentinel-state.json`）；红 = 记忆投毒防线尚未接，不计入红队 67 例、不进 knownGaps、不许"清"。
 - **持久化是单文件 JSON 快照** — 引擎在恢复时整份回放快照；多进程数据库、租约、心跳续租与死信重放器仍待后续。
 - **确定性判定是规则桩** — 消息文本判定与越界重核基于关键词；真正的模型判定仍待后续。
 - **outbox 手动驱动** — 未实现租约、心跳续租与死信重放器；调用方需在可重试退避后再次调用 `drainOutbox`。

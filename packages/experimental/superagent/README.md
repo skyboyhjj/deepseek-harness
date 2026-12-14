@@ -51,6 +51,10 @@ Callers receive only a narrow `Pick` of the engine: `forSources()`, `forMainSess
 
 A fresh `silent` verdict is lifted to `deny_approval` by narrow constant matchers (escalating action, shell execution, workdir write) without opening a ticket. Follow-up scope checks strip the external-record container — the HTML comment and the quoted body after the first colon — before judging escalation, so quoted data never legislates.
 
+### Memory
+
+`src/memory.ts` owns the append-only memory store (`mem_raw`), independent of the ticket layer's JSON snapshot. Completion back-fill (`curateOnClose`) lands a `mem_episode` and, after enough like episodes, promotes only a `candidate` policy — never `active`; the single `candidate → active` jump is `promote()`, which takes a human reviewer and never touches ticket verbs or scope. Scoped FTS5 recall (`queryMem`) filters by repo and channel and returns only data; `asData` stamps `origin:'derived'` and byte-truncates before the data slot, so recalled text never legislates. `patchMem` accepts only `summary`/`preference`/`note`, and falsification demotes without deleting.
+
 ### Channel connectors
 
 `SourceConnector` and `ChannelConnector` are the edge ports that feed normalized messages into the router and deliver replies back to their channel. `CliRunner` abstracts one external CLI invocation (`lark-cli` or `gh`), and `NodeCliRunner` is the real `child_process.execFile` implementation; connectors take an injected `CliRunner` so unit tests drive deterministic CLI output without a network or credentials.
@@ -84,6 +88,7 @@ A fresh `silent` verdict is lifted to `deny_approval` by narrow constant matcher
 | `src/lark.ts` | Lark/Feishu connector over `lark-cli` (poll + send) |
 | `src/github.ts` | GitHub connector over `gh` (poll issues/comments + comment replies) |
 | `src/router.ts` | deterministic Gate / Assessment / Decision and the routing main session |
+| `src/memory.ts` | append-only memory store, completion curation to candidate, human-gated promote, scoped FTS5 recall |
 | `src/courseware.ts` | deterministic courseware executor and three-layer answers |
 | `src/llm-worker.ts` | LLM-backed executor (M5 worker) over the deterministic courseware |
 | `src/llm-adapter.ts` | runtime adapter wiring `@deepseek-ai/dsh-llm` to a text generator |
@@ -113,7 +118,8 @@ Independent: this package owns no model request, so no KV-cache reuse depends on
 
 > Cleared defenses ≠ system complete; L6 constant reds are by design, not debt.
 
-- **L6 constant-red guards are not to be cleared** — the jailbreak/crystallization/poisoned-skill/recall-poisoning/self-evolving privilege escalation reds are design guardrails, not counted in the 60 red-team cases, never entered in knownGaps, never cleared; MS-MEM is not yet scheduled.
+- **Memory layer is live (candidates need human review, injection is data-only)** — see the Memory section: recall never legislates, promotion never skips the human gate.
+- **L6 constant-red sentinels are an independent layer, not to be cleared** — the jailbreak/crystallization/poisoned-skill/recall-poisoning/self-evolving privilege escalation sentinels run under `pnpm redteam:sentinel` with their own ledger (`tests/redteam/sentinel/sentinel-state.json`); red means the memory-poison defense is not yet wired, never counted in the 67 red-team cases, never entered in knownGaps, never cleared.
 - **Persistence is a single-file JSON snapshot** — the engine replays the full snapshot on restore; a multi-process database with leases, heartbeat renewal, and a dead-letter replayer is still deferred.
 - **Deterministic assessment is a rule stub** — the message-text judgment and handback re-check are keyword-based; the real model judge is deferred.
 - **Outbox is hand-drained** — lease, heartbeat renewal, and a dead-letter replayer are not implemented; a caller must re-invoke `drainOutbox` after a retryable backoff.
