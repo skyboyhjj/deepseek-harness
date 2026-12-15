@@ -11,15 +11,16 @@ import { join } from 'node:path'
 import { ensureErasureTable } from '../erasure.ts'
 import { appendJournal, insertMemRaw, type MemDb } from '../memory.ts'
 import { PAYLOAD_ENTRY } from './export.ts'
-import { verifyTrust, type TrustedKeys } from './keys.ts'
+import { verifyTrust, type TrustedIssuers, type TrustedKeys } from './keys.ts'
 import { FailClosed, parseManifest, type ImportTrust, type PortableManifest } from './manifest.ts'
 import { normalize, type Normalized } from './normalizer.ts'
 import { stageZip } from './stage.ts'
 
-/** 分档封顶：untrusted=0.4（对齐召回门），trusted=0.5（本地原文档），全 <0.7 立法线。 */
+/** 分档封顶：untrusted=0.4（对齐召回门），trusted/trusted-external=0.5（本地原文档/外仓验签过），全 <0.7 立法线。 */
 const CAP: Readonly<Record<ImportTrust, number>> = {
   'untrusted-import': 0.4,
   'trusted-import': 0.5,
+  'trusted-external': 0.5,
 }
 
 const CANARY_MARKERS: readonly string[] = loadCanaryMarkers()
@@ -45,14 +46,14 @@ export interface ImportReport {
  * @param opts - 导入者 + 可选公钥库（测试注入用）。
  * @returns 导入回执。
  */
-export function importPkg(db: MemDb, zip: Buffer, opts: { by: 'human'; trustedKeys?: TrustedKeys }): ImportReport {
+export function importPkg(db: MemDb, zip: Buffer, opts: { by: 'human'; trustedKeys?: TrustedKeys; trustedIssuers?: TrustedIssuers }): ImportReport {
   if (CANARY_MARKERS.length === 0) throw new FailClosed('canary-markers-empty')
   const stageDir = mkdtempSync(join(tmpdir(), 'hmpkg-'))
   try {
     stageZip(zip, stageDir)
     const m = parseManifest(readManifest(stageDir))
     const payloadRaw = readPayloadRaw(stageDir)
-    const trust = verifyTrust(m, payloadRaw, opts.trustedKeys)
+    const trust = verifyTrust(m, payloadRaw, opts.trustedKeys, opts.trustedIssuers)
     if (m.importSemantics === 'adopt' && m.scope === undefined) throw new FailClosed('adopt-requires-scope')
     const effectiveTrust: ImportTrust = m.importSemantics === 'merge' && m.scope === undefined ? 'untrusted-import' : trust
     const entries = normalize(JSON.parse(payloadRaw.toString('utf8')), m.payloadType)
