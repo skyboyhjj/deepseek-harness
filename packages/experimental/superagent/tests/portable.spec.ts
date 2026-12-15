@@ -280,7 +280,12 @@ describe('portable keys', () => {
     expect(verifyTrust(signed, payload, { 'test-key': { pub, status: 'superseded' } })).toBe('untrusted-import')
   })
 
-  it.todo('真锚待发：配 HMPKG_LOCAL_SELF_KEY + 真公钥后，P1 走进仓 policy/keys/trusted-keys.json 实跑')
+  it.skipIf(!process.env.HMPKG_LOCAL_SELF_KEY)('真锚实跑：msmem-release-20261215 真公钥 + HMPKG_LOCAL_SELF_KEY 真私钥签验 → trusted-import', () => {
+    const priv = process.env.HMPKG_LOCAL_SELF_KEY!
+    const m: PortableManifest = { ...baseManifest(payload), keyId: 'msmem-release-20261215', signedFields: SIGNED_FIELDS }
+    const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
+    expect(verifyTrust({ ...m, sourceSignature: sig }, payload)).toBe('trusted-import')
+  })
 })
 
 // ────────────────────────────────────────────────────────────────
