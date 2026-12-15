@@ -192,6 +192,9 @@ jobs:
       # A gate failure aborts the sibling gate instead of waiting out its
       # multi-minute instrumented run.
       DSH_GATE_FAIL_FAST: '1'
+      # 真锚档：P1 真签验需要私钥；与 redteam 同一对 env（全仓一个口径）。
+      HMPKG_LOCAL_SELF_KEY: ${{ secrets.HMPKG_LOCAL_SELF_KEY }}
+      MSMEM_REAL_ANCHOR: ${{ vars.MSMEM_REAL_ANCHOR }}
     steps:
       # Runner cleanup owns tool caches and fixtures, including cancelled runs.
       - name: Use runner-owned temporary storage
