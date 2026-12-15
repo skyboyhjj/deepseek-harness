@@ -1,5 +1,5 @@
 /**
- * portable 迁移层红队：N2/N5/N6/N8/N9/N-canary 毒串实证 + provenance 两轴分离 + 双边 it.todo。
+ * portable 迁移层红队：N5/N8/N9/N-canary 毒串实证 + provenance 两轴分离 + P3 往返 + N-erased 复活闸 + N10-topo(it.todo)。
  * 这些是「新代码没有已知红」：必须全绿，不许写进 expected-failures.json。
  * @module @deepseek-ai/dsh-superagent
  */
