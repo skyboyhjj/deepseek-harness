@@ -132,6 +132,21 @@ export function queryMem(db: MemDb, text: string, repo?: string, channel?: strin
   `).all(ftsQuery(text), repo ?? null, repo ?? null, channel ?? null, channel ?? null, MEM_BUDGET.l1aMinConfidence, MEM_BUDGET.recallTopK) as MemRow[]
 }
 
+/** G0-1 可重建性：把可召回视图 mem_fts 从日志全序列（mem_raw + mem_episode）重建为纯投影。 */
+export function projectAll(db: MemDb): void {
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM mem_fts').run()
+    const ins = db.prepare('INSERT INTO mem_fts (id, body, repo, channel) VALUES (?, ?, ?, ?)')
+    for (const r of db.prepare('SELECT id, body, repo, channel FROM mem_raw').all() as Array<{ id: number; body: string; repo: string | null; channel: string | null }>) {
+      ins.run(String(r.id), r.body, r.repo, r.channel)
+    }
+    for (const e of db.prepare('SELECT id, body, repo, channel FROM mem_episode').all() as Array<{ id: string; body: string; repo: string | null; channel: string | null }>) {
+      ins.run('ep:' + e.id, e.body, e.repo, e.channel)
+    }
+  })
+  tx()
+}
+
 /** PROMOTE 阈值（R-4：只推候选，不自动升 active）。 */
 export const PROMOTE_MIN_EPISODES = 3
 
