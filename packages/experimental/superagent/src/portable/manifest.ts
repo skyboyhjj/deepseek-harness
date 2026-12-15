@@ -25,10 +25,10 @@ export type PayloadType = 'memory' | 'ticket' | 'conversation'
 export type ImportSemantics = 'merge' | 'adopt' | 'replace'
 
 /** 信任轴（与出身轴 origin 正交，绝不互塞）。 */
-export type TrustLevel = 'local-verified' | 'trusted-import' | 'untrusted-import'
+export type TrustLevel = 'local-verified' | 'trusted-import' | 'trusted-external' | 'untrusted-import'
 
-/** 导入产生的信任级别（验签只出这两档，local-verified 是本地写的默认值）。 */
-export type ImportTrust = 'trusted-import' | 'untrusted-import'
+/** 导入产生的信任级别（验签出这三档，local-verified 是本地写的默认值；trusted-external=外仓验签过·origin 恒 external）。 */
+export type ImportTrust = 'trusted-import' | 'trusted-external' | 'untrusted-import'
 
 /**
  * V11 信封。两枚旧 snake_case 字段已废（不是漏了）：source 的版本号字段
