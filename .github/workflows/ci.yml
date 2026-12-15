@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+  workflow_dispatch:
+  push:
+    branches: [super-agent]
+    paths: ['packages/experimental/superagent/**']
 permissions:
   contents: read
 
