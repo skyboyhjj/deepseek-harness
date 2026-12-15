@@ -1,7 +1,7 @@
 {
-  "test-key": {
-    "pub": "TODO(真keyId待安全团队发)",
+  "msmem-release-20261215": {
+    "pub": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAFWDz3pKwP7HjJGVnN0BGLD0vO0qYHqhVPx5wqsQtSgc=\n-----END PUBLIC KEY-----\n",
     "status": "active",
-    "note": "刀3.5 机制占位；配 HMPKG_LOCAL_SELF_KEY 后 it.todo 转实跑。旧锚不塞此，只在测试 inject"
+    "note": "真锚；安全团队下发。私钥走 CI secret HMPKG_LOCAL_SELF_KEY，绝不进仓"
   }
 }
