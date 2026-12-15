@@ -1,6 +1,7 @@
 name: redteam
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'packages/experimental/superagent/**'
