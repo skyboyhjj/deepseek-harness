@@ -1,6 +1,7 @@
 /**
  * Portable import: 调写入口原语 + id_map 判重 + 分档封顶 + canary 扫剥过的 body。
  * 本文件绝不直插 mem_raw/mem_fts、绝不调 asData、绝不物理 replace。
+ * G0-3 单向性：导入路径直写视图(mem_fts)=0（哨兵 2.12 实证）。
  * @module @deepseek-ai/dsh-superagent
  */
 
