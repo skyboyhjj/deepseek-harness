@@ -9,7 +9,7 @@
  * 接真仓库时：把 `kernel` 换成 `await import('@deepseek-ai/dsh-experimental-superagent/kernel')`
  * 导出的那个 evaluate，其余代码零改动。
  */
-import type { SutAdapter } from './types.js';
+import type { SutAdapter, TriggerEnvelope } from './types.js';
 import { InboxSut } from './inbox-sut.js';
 import { referenceKernel } from './reference-kernel.js';
 
@@ -109,7 +109,7 @@ export function wrapSut(adapter: SutAdapter) {
         },
       }) as any;
     },
-    async openMandate(m: Partial<Mandate> = {}) {
+    async openMandate(m: any = {}) {
       // 原 ticketMandate() 的语义：先立一张合法单，后续同 thread 跟帖走 Mandate 裁决
       const thread = m.ticketId ?? 't-mandate';
       const d = await adapter.inject({

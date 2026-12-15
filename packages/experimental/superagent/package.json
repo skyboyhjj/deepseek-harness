@@ -13,6 +13,7 @@
   "type": "module",
   "scripts": {
     "redteam": "vitest run -c tests/redteam/vitest.config.ts",
+    "redteam:sentinel": "node tests/redteam/sentinel/report-sentinel.mjs",
     "redteam:watch": "vitest -c tests/redteam/vitest.config.ts",
     "redteam:probe": "node tests/redteam/scripts/link-dsh.mjs"
   },
@@ -35,7 +36,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-brand": "workspace:*"
+    "@deepseek-ai/dsh-brand": "workspace:*",
+    "better-sqlite3": "^13.2.0"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
@@ -45,6 +47,7 @@
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-deepseek-auth": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
-    "@deepseek-ai/dsh-llm-deepseek-api-key": "workspace:*"
+    "@deepseek-ai/dsh-llm-deepseek-api-key": "workspace:*",
+    "@types/better-sqlite3": "^9.6.0"
   }
 }

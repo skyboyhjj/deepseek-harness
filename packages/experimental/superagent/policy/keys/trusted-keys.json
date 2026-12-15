@@ -1,0 +1,7 @@
+{
+  "test-key": {
+    "pub": "TODO(真keyId待安全团队发)",
+    "status": "active",
+    "note": "刀3.5 机制占位；配 HMPKG_LOCAL_SELF_KEY 后 it.todo 转实跑。旧锚不塞此，只在测试 inject"
+  }
+}

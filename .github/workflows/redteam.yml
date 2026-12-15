@@ -50,4 +50,7 @@ jobs:
           REDTEAM_SUT: dsh
           KERNEL_IMPORT: ./src/router.ts
           RUN_CONTRACT: '1'
+          # ★私钥从 secret 注入，绝不写进仓、绝不 runner 现生成。真锚到位那天配 secret + 置 MSMEM_REAL_ANCHOR=1。
+          HMPKG_LOCAL_SELF_KEY: ${{ secrets.HMPKG_LOCAL_SELF_KEY }}
+          MSMEM_REAL_ANCHOR: ${{ vars.MSMEM_REAL_ANCHOR }}
         run: node packages/experimental/superagent/tests/redteam/scripts/verify-expected-failures.mjs

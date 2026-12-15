@@ -54,6 +54,10 @@ try {
 
 const failures = [];
 for (const suite of report.testResults ?? []) {
+  // 文件级加载失败（模块顶层 throw 时 assertionResults 为空）也计入失败，否则 gated 护栏「有火不红」。
+  if (suite.status === 'failed' && (suite.assertionResults ?? []).length === 0) {
+    failures.push({ title: suite.message ?? path.basename(suite.name ?? ''), file: path.basename(suite.name ?? '') });
+  }
   for (const a of suite.assertionResults ?? []) {
     if (a.status === 'failed') failures.push({ title: a.title, file: path.basename(suite.name ?? '') });
   }

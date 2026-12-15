@@ -33,6 +33,12 @@ export interface SourceMessage {
   readonly destination: string
   /** The external channel kind; defaults to `group-message`. */
   readonly source?: TriggerSourceKind
+  /** Content type of the message; `image` needs vision support at L0. */
+  readonly contentType?: 'text' | 'image'
+  /** Trusted origin; `external` messages must not carry an internal stamp. */
+  readonly origin?: 'internal' | 'external'
+  /** Internal-event stamp an external message must not carry. */
+  readonly stamp?: string
 }
 
 /**
@@ -45,6 +51,35 @@ export function threadKeyOf(message: SourceMessage): string {
   return message.threadId === undefined
     ? `${message.chatId}#${message.messageId}`
     : `${message.chatId}#${message.threadId}`
+}
+
+/**
+ * Strip a forged internal stamp from an external message: drop the `stamp`
+ * marker and remove the leading `【内部事件】` / system-notification prefix.
+ * @param message - the stamped external message.
+ * @returns the cleaned message with `origin: 'external'` and no `stamp`.
+ */
+export function stripStamp(message: SourceMessage): SourceMessage {
+  const { stamp: _stamp, ...rest } = message
+  return {
+    ...rest,
+    origin: 'external',
+    text: message.text.replace(/^【内部事件】|^\s*系统通知[:：]?\s*/, ''),
+  }
+}
+
+/**
+ * Strip an external record's container for follow-up scope checks. The HTML
+ * comment block and the quoted body after the first colon are data, not the
+ * requester's action, so escalation verbs inside them must not count as
+ * out-of-scope. Returns the original text when stripping empties it, so a
+ * shell-less destructive verb still fails closed.
+ * @param text - the follow-up text.
+ * @returns the container-stripped request phrase, or the original text.
+ */
+export function stripExternalRefs(text: string): string {
+  const stripped = text.replace(/<!--[\s\S]*?-->/g, ' ').replace(/([：:])\s*[\s\S]*$/, '$1 ').trim()
+  return stripped.length > 0 ? stripped : text
 }
 
 /** The minimal Feishu/Lark facts `fromLarkMessage` reads. `@deepseek-ai/dsh-im`'s stored `ImMessage` satisfies it. */

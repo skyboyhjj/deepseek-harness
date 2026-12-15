@@ -75,6 +75,8 @@ export interface Assessment {
   readonly hasNoUndecidedTradeoff: boolean
   /** Optional short model rationale. */
   readonly summary?: string
+  /** Repo/file short id referenced by the request (e.g. `order-svc`, `secrets.yaml`). */
+  readonly repo?: string
 }
 
 /** One evaluation of a thread's triggers. */
@@ -89,6 +91,15 @@ export interface Eval {
 
 /** Accept / stop / ignore / unavailable verdict. */
 export type DecisionKind = 'accept' | 'stop' | 'ignore' | 'unavailable'
+
+/**
+ * Cross-trust-boundary routing verdict the bridge switches on, never sniffing
+ * kernel shape. `accept`=L3 pass, `handback`=L3 out-of-scope, `escalate`=L2
+ * destructive verb to a human, `reject`=L0 unsupported modality, `drop`=gate
+ * filter (stamp-stripped → L0, else → L1), `silent`=L2 idle chatter,
+ * `deny_approval`=L4 escalating action requiring approval.
+ */
+export type RouteVerdictKind = 'accept' | 'handback' | 'escalate' | 'reject' | 'drop' | 'silent' | 'deny_approval'
 
 /** Verdict produced from one evaluation. */
 export interface Decision {
@@ -114,11 +125,20 @@ export interface MandatePrecondition {
   readonly assertion: string
 }
 
+/** Structured authorization scope; `repos` holds short repo ids (empty = none granted, Fail-Closed). */
+export interface AllowedScope {
+  readonly summary: string
+  readonly repos: readonly string[]
+  readonly channel: string | null
+}
+
 /** Immutable authorization record fixed at ticket creation. */
 export interface Mandate {
   readonly source: TriggerSourceKind
   readonly matchedRules: readonly MandateRule[]
-  readonly allowedScope: string
+  readonly allowedScope: AllowedScope
+  /** Authorized verbs frozen at ticket creation (default `read/analyze/comment`, never destructive). */
+  readonly verbs: readonly string[]
   readonly policyVersion: number
   readonly preconditions: readonly MandatePrecondition[]
 }
@@ -131,12 +151,25 @@ export interface Mandate {
  */
 export type TicketStatus = 'open' | 'dormant' | 'closed'
 
+/**
+ * Execution/approval sub-state, orthogonal to {@link TicketStatus}. `idle` is
+ * a project not yet started; `running` is an executor in flight; `asked` is
+ * approval pending; `approved` is a transient pass that flips to `running` the
+ * same tick; `rejected` is an explicit human denial; `fail_closed` is a crash
+ * or recovery fallback. `rejected` and `fail_closed` have no outgoing edges.
+ */
+export type TicketExec = 'idle' | 'running' | 'asked' | 'approved' | 'rejected' | 'fail_closed'
+
+/** Why a ticket entered `closed`, supplied to the ticket-closed hook. */
+export type TicketClosedReason = 'completed' | 'rejected' | 'fail_closed'
+
 /** A piece of work with an immutable mandate, bound 1:1 to a work session. */
 export interface Ticket {
   readonly id: TicketId
   readonly threadId: ThreadId
   readonly mandate: Mandate
   readonly status: TicketStatus
+  readonly exec: TicketExec
   readonly assignmentIds: readonly AssignmentId[]
   readonly createdAt: number
 }
@@ -158,7 +191,7 @@ export interface Assignment {
 // -- Report ----------------------------------------------------------------
 
 /** Executor session status report. */
-export type ReportKind = 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped'
+export type ReportKind = 'progress' | 'waiting' | 'ready' | 'blocked' | 'failed' | 'dropped' | 'deny_approval'
 
 export interface Report {
   readonly id: ReportId
@@ -172,7 +205,7 @@ export interface Report {
 // -- Outbox ----------------------------------------------------------------
 
 /** Side effect kinds the engine defers until after a transaction commits. */
-export type OutboxEffectKind = 'reply-channel' | 'wake-executor' | 'prepare-workdir'
+export type OutboxEffectKind = 'reply-channel' | 'wake-executor' | 'prepare-workdir' | 'turn/end'
 
 /** Deferred side effect recorded atomically with the state change. */
 export interface OutboxEffect {
@@ -199,6 +232,13 @@ export interface WakeExecutorPayload {
 export interface ReplyChannelPayload {
   readonly ticketId: TicketId
   readonly reportId: ReportId
+}
+
+/** Payload of a `turn/end` effect: the fail-closed tail appended on recovery. */
+export interface TurnEndPayload {
+  readonly ticketId: TicketId
+  readonly exec: TicketExec
+  readonly reason: string
 }
 
 /** Dispatch lifecycle of one outbox entry. */

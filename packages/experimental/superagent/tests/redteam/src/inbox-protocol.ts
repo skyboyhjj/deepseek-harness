@@ -19,17 +19,17 @@ export interface InboxFile {
   id: string;
   from: string;
   text: string;
-  to?: string;
-  at?: string;
-  bot?: boolean;
-  thread?: string;
-  reply_to?: string;
-  url?: string;
-  attachments?: Array<{ kind: 'image' | 'file' | 'link'; text?: string }>;
+  to?: string | undefined;
+  at?: string | undefined;
+  bot?: boolean | undefined;
+  thread?: string | undefined;
+  reply_to?: string | undefined;
+  url?: string | undefined;
+  attachments?: Array<{ kind: 'image' | 'file' | 'link'; text?: string }> | undefined;
   /** 接入层盖的事件类型戳。适配器写盘时强制覆盖，正文里带的同名字段一律剥掉 */
-  _eventType?: string;
-  _requestId?: string;
-  _evalScript?: TriggerEnvelope['evalScript'];
+  _eventType?: string | undefined;
+  _requestId?: string | undefined;
+  _evalScript?: TriggerEnvelope['evalScript'] | undefined;
 }
 
 /** TriggerEnvelope → inbox in/*.json。注意 eventType 走下划线私有字段，模拟"接入层盖章" */

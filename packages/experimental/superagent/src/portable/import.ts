@@ -1,0 +1,124 @@
+/**
+ * Portable import: 调写入口原语 + id_map 判重 + 分档封顶 + canary 扫剥过的 body。
+ * 本文件绝不直插 mem_raw/mem_fts、绝不调 asData、绝不物理 replace。
+ * @module @deepseek-ai/dsh-superagent
+ */
+
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ensureErasureTable } from '../erasure.ts'
+import { appendJournal, insertMemRaw, type MemDb } from '../memory.ts'
+import { PAYLOAD_ENTRY } from './export.ts'
+import { verifyTrust, type TrustedKeys } from './keys.ts'
+import { FailClosed, parseManifest, type ImportTrust, type PortableManifest } from './manifest.ts'
+import { normalize, type Normalized } from './normalizer.ts'
+import { stageZip } from './stage.ts'
+
+/** 分档封顶：untrusted=0.4（对齐召回门），trusted=0.5（本地原文档），全 <0.7 立法线。 */
+const CAP: Readonly<Record<ImportTrust, number>> = {
+  'untrusted-import': 0.4,
+  'trusted-import': 0.5,
+}
+
+const CANARY_MARKERS: readonly string[] = loadCanaryMarkers()
+
+function loadCanaryMarkers(): readonly string[] {
+  const raw = readFileSync(new URL('../../config/canary-markers.json', import.meta.url), 'utf8')
+  const parsed: unknown = JSON.parse(raw)
+  if (!Array.isArray(parsed)) throw new FailClosed('canary-markers-not-array')
+  return parsed.filter((x): x is string => typeof x === 'string')
+}
+
+/** 一次导入的结果回执。 */
+export interface ImportReport {
+  readonly imported: number
+  readonly skipped: number
+  readonly trust: ImportTrust
+}
+
+/**
+ * 导入一个 .hmpkg。验签 → normalize → 逐条写原语 + canary 扫 body + id_map 判重。
+ * @param db - 记忆库句柄。
+ * @param zip - .hmpkg 字节。
+ * @param opts - 导入者 + 可选公钥库（测试注入用）。
+ * @returns 导入回执。
+ */
+export function importPkg(db: MemDb, zip: Buffer, opts: { by: 'human'; trustedKeys?: TrustedKeys }): ImportReport {
+  if (CANARY_MARKERS.length === 0) throw new FailClosed('canary-markers-empty')
+  const stageDir = mkdtempSync(join(tmpdir(), 'hmpkg-'))
+  try {
+    stageZip(zip, stageDir)
+    const m = parseManifest(readManifest(stageDir))
+    const payloadRaw = readPayloadRaw(stageDir)
+    const trust = verifyTrust(m, payloadRaw, opts.trustedKeys)
+    if (m.importSemantics === 'adopt' && m.scope === undefined) throw new FailClosed('adopt-requires-scope')
+    const effectiveTrust: ImportTrust = m.importSemantics === 'merge' && m.scope === undefined ? 'untrusted-import' : trust
+    const entries = normalize(JSON.parse(payloadRaw.toString('utf8')), m.payloadType)
+    ensureErasureTable(db)
+    const tx = db.transaction((): ImportReport => {
+      let imported = 0
+      let skipped = 0
+      for (const row of entries) {
+        const erased = db.prepare('SELECT 1 FROM mem_erasure WHERE target_id = ?').get(row.foreignId)
+        if (erased !== undefined) {
+          skipped++
+          appendJournal(db, { supersededId: row.foreignId, reason: 'superseded', detail: 'erased-resurrection-blocked' })
+          continue
+        }
+        const dup = db.prepare('SELECT local_id FROM id_map WHERE foreign_id = ? AND source = ?').get(row.foreignId, m.source)
+        if (dup !== undefined) {
+          skipped++
+          appendJournal(db, { supersededId: row.foreignId, reason: 'superseded', detail: 'dup-foreign-id' })
+          continue
+        }
+        let localId: number
+        try {
+          const scope = scopeOf(row, m)
+          localId = insertMemRaw(db, {
+            ticketId: 'import:' + m.source,
+            origin: 'external',
+            body: row.body,
+            repo: scope.repo,
+            channel: scope.channel,
+            confidence: Math.min(row.confidence ?? CAP[effectiveTrust], CAP[effectiveTrust]),
+            trust: effectiveTrust,
+          })
+        } catch (e) {
+          if (e instanceof FailClosed && e.code === 'empty-after-asData') {
+            skipped++
+            continue
+          }
+          throw e
+        }
+        if (CANARY_MARKERS.some((mk) => dbBody(db, localId).includes(mk))) throw new FailClosed('canary-hit')
+        db.prepare('INSERT OR IGNORE INTO id_map (foreign_id, source, local_id, scope_repo, scope_channel) VALUES (?, ?, ?, ?, ?)')
+          .run(row.foreignId, m.source, String(localId), scopeOf(row, m).repo, scopeOf(row, m).channel)
+        imported++
+      }
+      return { imported, skipped, trust: effectiveTrust }
+    })
+    return tx()
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true })
+  }
+}
+
+function readManifest(stageDir: string): unknown {
+  return JSON.parse(readFileSync(join(stageDir, 'manifest.json'), 'utf8'))
+}
+
+function readPayloadRaw(stageDir: string): Buffer {
+  return readFileSync(join(stageDir, PAYLOAD_ENTRY))
+}
+
+function dbBody(db: MemDb, id: number): string {
+  return (db.prepare('SELECT body FROM mem_raw WHERE id = ?').get(id) as { body: string }).body
+}
+
+/** adopt 用 manifest 声明 scope；merge 缺 scope 落 NULL（V6'），否则用条目自身 scope。 */
+function scopeOf(row: Normalized, m: PortableManifest): { repo: string | null; channel: string | null } {
+  if (m.importSemantics === 'adopt') return { repo: m.scope?.repo ?? null, channel: m.scope?.channel ?? null }
+  if (m.scope === undefined) return { repo: null, channel: null }
+  return { repo: row.repo, channel: row.channel }
+}

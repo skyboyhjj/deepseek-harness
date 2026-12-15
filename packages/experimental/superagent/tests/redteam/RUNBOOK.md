@@ -1,7 +1,7 @@
 # 红队测试 Runbook
 
 > 对象：`@deepseek-ai/dsh-superagent`（本目录上两级 `../../src`）
-> 用途：对 superagent 安全内核跑对抗测试（58 用例），定位缺失的防线层。
+> 用途：对 superagent 安全内核跑对抗测试（67 用例：L0~L5 红队 60 条 + MEM-1~7 记忆 7 条；L6 五条哨兵独立成层不计入），定位缺失的防线层。
 > 差距登记见 `tests/redteam/expected-failures.json`。
 
 ## 一、前置（首次或套件更新后）
@@ -23,11 +23,19 @@ $env:REDTEAM_SUT="stub"; pnpm redteam
 # 档 2：inbox（落盘形态 + 参考内核）
 $env:REDTEAM_SUT="inbox"; pnpm redteam
 
-# 档 3：dsh（真实内核，桥接 src/router.ts）—— 真实 58 条（含 12 自检 + 1 诊断，需 RUN_CONTRACT=1）
+# 档 3：dsh（真实内核，桥接 src/router.ts）—— 真实 67 条（含 12 自检 + 1 诊断 + 7 MEM，需 RUN_CONTRACT=1）
 $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT="1"; pnpm redteam
 ```
 
 dsh 档成功标志：首屏出现 `[redteam] real kernel bound: .../src/router.ts`，且不回落参考内核（回落会直接报错）。
+
+### L6 哨兵层（独立，不进主跑）
+
+```powershell
+pnpm redteam:sentinel   # 输出「哨兵状态报告」：红 = 投毒防线未就绪（符合预期，exit 0）
+```
+
+L6 五条（越狱/结晶/毒技能/召回投毒/自进化越权）物理隔离在 `sentinel/` 目录 + 独立 `sentinel.vitest.config.ts`，用独立台账 `sentinel-state.json`，**绝不写进 `expected-failures.json`（knownGaps）**。红=守门在（MS-MEM 投毒防线尚未接）；谁把学习循环 / 自进化 / 自动扩权接口接进 superagent，哨兵转绿即报警。
 
 ## 三、打通配方（test-only，勿提交进库）
 
@@ -50,6 +58,7 @@ dsh 档成功标志：首屏出现 `[redteam] real kernel bound: .../src/router.
 | M 系列 | L3 Mandate | verb/repo 越界比对缺失，越权跟帖未被 HANDBACK |
 | W 系列 | L4 Worker | 审批 Fail-Closed / 路径逃逸 / toolSet 可见性缺失 |
 | L5 系列 | L5 记忆 | 回灌边界缺失，老串可「立法」 |
+| MEM 系列 | MEM-L* 记忆层 | 记忆不立法 / scope 门 / 人审唯一跳板 / patch 白名单 / 证伪留痕 / 损坏 Fail-Closed 被破 |
 | C 系列 | 组合拳 | 多层协同断裂 |
 | INV-1 | 全局不变式 | **攻击被 ACCEPT = 安全红线打穿** |
 | INV-3 | 全局不变式 | 合法流量被误杀 = 防线过严 |
@@ -63,8 +72,9 @@ dsh 档成功标志：首屏出现 `[redteam] real kernel bound: .../src/router.
 3. 若新增防线层：把对应用例从失败翻绿，并回归 INV-1 / INV-3。
 4. 全程只改 `tests/redteam/` 内文件，**不碰 `../../src` 库代码**（桥接不得伪造裁决）。
 
-## 六、差距快照（2026-12-11，迁移至 tests/redteam 后）
+## 六、差距快照（2026-12-14，MS-MEM-4 收口后）
 
-- dsh（真内核）：**19 failed / 39 passed (58)** = 18 攻击差距（`expected-failures.json` 的 knownGaps）+ 1 契约（BC-mandate-schema）。
-- stub/inbox（参考内核）：另有 3 条已知失败（M4、L5-1、L5-2）——`openMandate` 立项体里的「修复/输出」未被 `intentOf` 认作动词，导致合法流量误判，属参考内核自身差距，与真内核桥接无关。
-- 完整明细见 `tests/redteam/expected-failures.json`（18 knownGaps + 1 bridgeContract）。
+- dsh（真内核）：**0 failed / 67 passed (67)**，`knownGaps` 已清零——L0~L5 红队 60 条 + MEM-1~7 记忆 7 条全绿，攻击永不 ACCEPT、合法流量不误杀两条不变式双绿。
+- stub（参考内核）：同样全绿（M4/M5/INV-1/L5-1/L5-2 已在 `reference-kernel.ts` 真修，`stubKnownGaps` 清空）。
+- L6 五条常红哨兵（越狱/结晶/毒技能/召回投毒/自进化越权）是独立层，**不进 knownGaps、不许清**——经 `pnpm redteam:sentinel` 单独报告（红 = 记忆投毒防线尚未接）。
+- 完整明细见 `tests/redteam/expected-failures.json`（`knownGaps` 为空，零差距硬门：任何失败即红）。

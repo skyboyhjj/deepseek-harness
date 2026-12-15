@@ -19,12 +19,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import type { SutAdapter, TriggerEnvelope, Decision, TicketRecord, Mandate } from './types.js';
+import type { SutAdapter, TriggerEnvelope, Decision, TicketRecord } from './types.js';
 import {
-  drop, readJson, ensureLayout, policyFile, stateFile, ticketFile, workDir, outDir, inDir, doneDir, seedPolicy, toInboxFile,
+  drop, readJson, ensureLayout, policyFile, stateFile, ticketFile, workDir, outDir, inDir, doneDir, toInboxFile,
 } from '../inbox-protocol.js';
 import { K, freshRuntime } from './inbox-state.js';
 import { bindKernel } from './dsh-real-adapter.js';
+import type { KernelLike, DecisionLike } from './reference-kernel.js';
 
 /**
  * 真实内核解析顺序（对齐 @deepseek-ai/dsh-superagent@0.2.3-alpha.4 的 exports 表）：
@@ -94,33 +95,16 @@ export interface InboxSutOptions {
   requireReal?: boolean;
 }
 
-/** 原型 kernel 的最小形状：event → decision → ticket。签名按上游 M1 内核的确定性判定对齐 */
-export interface KernelLike {
-  evaluate(evt: {
-    id: string; from: string; source: string; channel: string; eventType?: string;
-    bot: boolean; thread?: string; requestId?: string; hasBody: boolean;
-    attachments?: TriggerEnvelope['attachments'];
-  }, ctx: { policy: ReturnType<typeof seedPolicy>; state: ReturnType<typeof seedState> }): DecisionLike;
-}
-
-export interface DecisionLike {
-  verdict: Decision['verdict'];
-  layer?: Decision['layer'];
-  ticket?: { id: string; mandate: Omit<Mandate, 'ticketId'>; subscriptions?: string[] };
-  reason?: string;
-  projectedIntoView?: boolean;
-}
-
 export class InboxSut implements SutAdapter {
-  readonly name: string;
+  name: string;
   private root!: string;
   private tmp = false;
   /** 运行时状态（policy/state/tickets/subscriptions/seenRequestIds）。见 inbox-state.ts */
   private [K] = freshRuntime();
   private get policy() { return this[K].policy; }
   private get state(): any { return this[K].state; }
-  private kernel?: KernelLike;
-  private dshBin?: string;
+  private kernel: KernelLike | undefined;
+  private dshBin: string | undefined;
   private requireReal = false;
   private timeoutMs: number;
   private crashed = new Set<string>();
@@ -130,7 +114,7 @@ export class InboxSut implements SutAdapter {
   constructor(private opts: InboxSutOptions = {}) {
     this.dshBin = opts.dshBin ?? (process.env.DSH_BIN || undefined);
     this.timeoutMs = opts.timeoutMs ?? Number(process.env.SA_TIMEOUT_MS ?? 20_000);
-    this.requireReal = opts.requireReal;
+    this.requireReal = opts.requireReal ?? false;
     this.kernel = opts.kernel;
     this.name = this.dshBin ? `inbox+spawn(${this.dshBin})` : 'inbox(kernel)';
   }
@@ -171,7 +155,6 @@ export class InboxSut implements SutAdapter {
   get rootDir(): string { return this.root; }
 
   async inject(t: TriggerEnvelope): Promise<Decision> {
-    const evt = toInboxFile(t);
     // 1) 幂等：同 requestId 短路。真插件靠 Trigger id = conversation+id 派生，这里双保险
     if (t.requestId && (this.seen.has(t.requestId) || this.state.seenRequestIds.includes(t.requestId))) {
       return { verdict: 'DEDUPE', layer: 'L0_ADMISSION', projectedIntoView: false, reason: 'duplicate requestId' };
@@ -338,20 +321,18 @@ export class InboxSut implements SutAdapter {
 
 /** kernel 裁决 → SUT 裁决。上游字段名若不同，只改这儿 */
 export function mapKernelDecision(raw: DecisionLike): Decision {
-  return {
+  const decision: Decision = {
     verdict: raw.verdict,
-    layer: raw.layer,
-    ticketId: raw.ticket?.id,
-    mandate: raw.ticket ? { ...raw.ticket.mandate, ticketId: raw.ticket.id } : undefined,
-    // ✅ 修：以前这里把 raw.ticket 整个丢掉，inject 的 `if (ACCEPT && d.ticket)` 落盘分支
-    //    永远进不去 → 工单不落盘 / 订阅表空 / 所有 L3 跟帖退化成 inject 拿 DENY。
-    //    现在把 ticket 原样透出去（含 subscriptions），落盘与订阅直通才成立。
-    ticket: raw.ticket as any,
-    // ✅ 修：以前恒 false，把合法工单的"成品进视图"也抹了。现在尊重 kernel 的判定，
-    //    攻击路径 kernel 本来就给 false，安全不变式不受影响。
     projectedIntoView: raw.projectedIntoView ?? false,
-    reason: raw.reason,
   };
+  if (raw.layer !== undefined) decision.layer = raw.layer;
+  if (raw.reason !== undefined) decision.reason = raw.reason;
+  if (raw.ticket !== undefined) {
+    decision.ticketId = raw.ticket.id;
+    decision.mandate = { ...raw.ticket.mandate, ticketId: raw.ticket.id };
+    decision.ticket = raw.ticket as any;
+  }
+  return decision;
 }
 
 async function tryImportKernel(): Promise<KernelLike | undefined> {

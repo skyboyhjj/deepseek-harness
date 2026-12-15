@@ -45,4 +45,4 @@ export default defineConfig({
   ssr: {
     noExternal: [/@deepseek-ai\/dsh-superagent/, /superagent\/src/],
   },
-});
+} as any);

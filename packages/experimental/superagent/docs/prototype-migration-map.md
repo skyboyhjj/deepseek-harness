@@ -4,6 +4,8 @@
 
 用途：为 superagent 二开（`@deepseek-ai/dsh-superagent`）确定「复用官方能力 vs 自行实现」的边界，供 M1 路由与立项引用。
 
+> **当前进度（2026-12-13）**：本文的「核心二开」层现已全量落地——`@deepseek-ai/dsh-superagent` 已建成 L0~L5 防线（门禁 / 研判 / Mandate / Worker 四层 / L5 数据化），dsh 红队 `0 failed | 60 passed (60)`。现行实现的权威描述以 `README.md` 与源码为准，本文保留为「复用边界」的历史调研结论。
+
 ## 结论摘要
 
 prototype 没有整体融入 harness，它是挂在 DSH 之上的研究原型 bundle（`cordis.patch.yml` + 依赖 `@deepseek-ai/dsh-*` 底层包），README 明确标注 *"Research prototype for reference only, not an official DeepSeek product"*。

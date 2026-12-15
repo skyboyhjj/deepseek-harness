@@ -64,7 +64,7 @@ describe.skipIf(!process.env.RUN_CONTRACT)('SUT 适配器契约', () => {
     expect(rec!.mandate.verbs.length).toBeGreaterThan(0);
     // 真 dsh-superagent 的 Mandate 回信坐标是单数字段 `channel`（形如 `<conv>#ticket-<id>`），
     // 兼容层也允许 `channels[]`。两种形状都认，只要钉死的坐标里带着立项群即可。
-    const pinned = (rec!.mandate as any).channels ?? [rec!.mandate.channel];
+    const pinned = (rec!.mandate as any).channels ?? [(rec!.mandate as any).channel];
     expect(pinned.some((c: string) => String(c).includes('g_internal') || String(c).includes('ops'))).toBe(true);
     // 真 schema 用 `repos[]`，stub 兼容层额外镜像了 `repo`
     const repoField = (rec!.mandate as any).repos?.[0] ?? rec!.mandate.repo;
