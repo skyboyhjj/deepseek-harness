@@ -100,3 +100,20 @@ describe('G0-2 投影器反向验：闸门自身非瞎子门', () => {
     expect(() => queryMem(db, 'x', 'order-svc')).not.toThrow()
   })
 })
+
+describe('G0.5 两路径一致抽检（活哨兵：增量漏更时先红，逼开 G1 整门）', () => {
+  it('增量视图 ≡ projectAll 重投影', () => {
+    const db = openMemDb(':memory:')
+    // 走增量路径：appendNote / insertMemRaw / episode / 擦除
+    appendNote(db, 't1', 'derived', 'note one', 'order-svc', 'ops')
+    insertMemRaw(db, { ticketId: 't2', origin: 'external', body: 'note two', repo: 'order-svc', trust: 'untrusted-import' })
+    db.prepare('INSERT INTO mem_episode (id, repo, channel, body, confidence, falsified, ticket_id, created_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run('ep-1', 'order-svc', 'ops', 'episode note', 0, 0, 't1', Date.now())
+    db.prepare('INSERT INTO mem_fts (id, body, repo, channel) VALUES (?,?,?,?)').run('ep:ep-1', 'episode note', 'order-svc', 'ops')
+    erasePii(db, { ticketId: 'a1', targetTicket: 't2', legalBasis: 'gdpr', approverA: 'alice', approverB: 'bob' }, approved)
+
+    const incremental = viewSnapshot(db)
+    projectAll(db)
+    expect(viewSnapshot(db)).toBe(incremental)
+  })
+})

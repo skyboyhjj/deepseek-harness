@@ -84,4 +84,6 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
 - [ ] **conversation 刀（V13 拓扑完整性）**——conversation payload 的 import + V13 拓扑校验（环 `A→B→A` / parent_id 悬空 / 超深嵌套 → 整包拒，迭代化不死循环不栈溢），并把 `N10-topo` it.todo 转真。**归属 conversation 子系统，非 MS-MEM 链账；当前 `normalizer.ts:35` 是 `TodoError` 占位。**
 - [ ] **L6 跨仓互认**——进向 `foreignId→target_id` 单字段的跨仓同号异源 Known Limitation，需真工单驱动。
 - [ ] `N10-topo` it.todo（同 V13，conversation 刀转实时一起转真；`tests/redteam/test/portable.redteam.spec.ts:198`）。
-- [ ] **两条投影路径一致门**——增量维护的视图（`insertMemRaw`/`curateOnClose` 写 fts + `erasePii` 删 fts）必须 ≡ `projectAll()` 全量重投影；立一条测试门保证两条路径结果一致，防增量路径漏更导致视图与日志漂移（§0 公理落地后引入的共存路径）。
+- [ ] **G1 两路径一致门（触发条件见下，任一命中即开刀，不再「不急」）**——增量维护的视图（`insertMemRaw`/`curateOnClose` 写 fts + `erasePii` 删 fts）必须 ≡ `projectAll()` 全量重投影；立完整对拍门保证两条路径一致，防增量路径漏更导致视图与日志漂移（§0 公理落地后引入的共存路径）。
+  - 触发条件：① 增量路径再新增一个写点（新字段/新视图面/`curateOnClose` 加逻辑）→ 每多一个写点分叉面就多一块；② `projectAll()` 的 id 派生口径（`String(id)`/`'ep:'+id`）被任何一处复用或改动 → 口径两份拷贝分叉是时间问题；③ 出现任何「视图和日志对不上」的线上现象（哪怕一次）→ 漂移已发生，门事后补也要补。
+  - 已埋活哨兵：`g0-projection.spec.ts` 的「G0.5 增量视图 ≡ projectAll 抽检」——现在增量为 0 漂移会绿；将来增量漏更，这条先红，自动逼开整刀（等价于触发条件③自动化）。
