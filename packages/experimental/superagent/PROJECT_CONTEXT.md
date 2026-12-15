@@ -87,3 +87,5 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
 - [ ] **G1 两路径一致门（触发条件见下，任一命中即开刀，不再「不急」）**——增量维护的视图（`insertMemRaw`/`curateOnClose` 写 fts + `erasePii` 删 fts）必须 ≡ `projectAll()` 全量重投影；立完整对拍门保证两条路径一致，防增量路径漏更导致视图与日志漂移（§0 公理落地后引入的共存路径）。
   - 触发条件：① 增量路径再新增一个写点（新字段/新视图面/`curateOnClose` 加逻辑）→ 每多一个写点分叉面就多一块；② `projectAll()` 的 id 派生口径（`String(id)`/`'ep:'+id`）被任何一处复用或改动 → 口径两份拷贝分叉是时间问题；③ 出现任何「视图和日志对不上」的线上现象（哪怕一次）→ 漂移已发生，门事后补也要补。
   - 已埋活哨兵：`g0-projection.spec.ts` 的「G0.5 增量视图 ≡ projectAll 抽检」——现在增量为 0 漂移会绿；将来增量漏更，这条先红，自动逼开整刀（等价于触发条件③自动化）。
+- [ ] **N4 zip-bomb flaky 待排查**——`portable.spec.ts` 的「N4 zip-bomb 条目数」单跑 `✓`（约 3071ms），全量并发下偶发超时；疑似 stage.ts 解压路径的并发资源/超时阈值问题，非逻辑 bug。CI 红若又是它，先翻这条，别误当新回归。
+- [ ] **真实 issuer 数据待填**——L6-a 机制已落地（10 条测试验机制，`trusted-issuers.json` 的 `issuers` 空 = 机制休眠·非缺陷）。拿到第二仓 `{owner}/{repo}` + keyId + 公钥后，填 `trusted-issuers.json`（纯配置提交，不碰代码），填完跑一次 L6 真实互认冒烟（非模拟）才算端到端通。
