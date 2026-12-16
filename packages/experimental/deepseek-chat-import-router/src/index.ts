@@ -33,6 +33,8 @@ import type { DeepseekChatImportRouterLimits, DeepseekChatImportRouterResult, De
 /** 按优先级遍历的 converter 列表；新版（含 manifest.json）优先。 */
 const converters: readonly ArchiveConverter[] = [v3Converter, legacyConverter]
 
+export type { CanonicalMessage, ConvertedConversation, ImportSource } from './converter.ts'
+
 /** 部署上限。 */
 export interface Config {
   /** 一次导入最多写入的 Session 数。 */
