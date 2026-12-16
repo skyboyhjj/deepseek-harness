@@ -1,0 +1,16 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
+  },
+  "files": [
+    "src/types.ts",
+    "src/bridge.ts",
+    "src/index.ts"
+  ],
+  "references": [
+    { "path": "../deepseek-chat-import-router/tsconfig.host.json" }
+  ]
+}
