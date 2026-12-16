@@ -84,9 +84,8 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
 ## 待办事项
 
 - [x] **conversation 刀（V13 conversation payload import）**——桥 MVP 已落地（PR #14，`dsh-chat-import-bridge` 包 + `registerErasureHook`）：canonical → conversation payload → `conv_snapshot`/`conv_message` 落盘（replace 快照）+ mem_raw 派生投影（derived 封顶 0.5）。`normalizer.ts:35` 的 `TodoError` 保留为正名后的死路（.hmpkg 包路径按设计不支持 conversation，桥走自编排直导，不经 importPkg）。
-- [ ] **V13 拓扑校验（环/悬空父/超深嵌套）**——conversation 树遍历的环检测、`parent_id` 悬空检测、超深嵌套，仍挂账（桥 `normalizeConversation` 未做环/悬空校验）。`N10-topo` it.todo 转真时一起转。
+- [ ] **V13 拓扑校验（环/悬空父/超深嵌套）**——conversation 树遍历的环检测、`parent_id` 悬空检测、超深嵌套，仍挂账（桥 `normalizeConversation` 未做环/悬空校验）。`N10-topo` it.todo（`tests/redteam/test/portable.redteam.spec.ts:198`）转真时一起转。
 - [ ] **L6 跨仓互认**——进向 `foreignId→target_id` 单字段的跨仓同号异源 Known Limitation，需真工单驱动。
-- [ ] `N10-topo` it.todo（同 V13，conversation 刀转实时一起转真；`tests/redteam/test/portable.redteam.spec.ts:198`）。
 - [ ] **G1 两路径一致门（触发条件见下，任一命中即开刀，不再「不急」）**——增量维护的视图（`insertMemRaw`/`curateOnClose` 写 fts + `erasePii` 删 fts）必须 ≡ `projectAll()` 全量重投影；立完整对拍门保证两条路径一致，防增量路径漏更导致视图与日志漂移（§0 公理落地后引入的共存路径）。
   - 触发条件：① 增量路径再新增一个写点（新字段/新视图面/`curateOnClose` 加逻辑）→ 每多一个写点分叉面就多一块；② `projectAll()` 的 id 派生口径（`String(id)`/`'ep:'+id`）被任何一处复用或改动 → 口径两份拷贝分叉是时间问题；③ 出现任何「视图和日志对不上」的线上现象（哪怕一次）→ 漂移已发生，门事后补也要补。
   - 已埋活哨兵：`g0-projection.spec.ts` 的「G0.5 增量视图 ≡ projectAll 抽检」——现在增量为 0 漂移会绿；将来增量漏更，这条先红，自动逼开整刀（等价于触发条件③自动化）。
