@@ -1,4 +1,10 @@
 {
   "version": 1,
-  "issuers": {}
+  "issuers": {
+    "skyboyhjj/daodejing-kb": {
+      "keys": ["daode-r1-20261216"],
+      "validUntil": "2027-12-16",
+      "delegation": null
+    }
+  }
 }
