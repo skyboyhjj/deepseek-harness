@@ -96,7 +96,18 @@ it('v3 会话填出 8 字段契约，消息 id 为 string 且保留未选中分�
           { type: 'RESPONSE', content: 'second' },
         ],
       },
-      { id: 3, parent_id: 1, role: 'ASSISTANT', inserted_at: at(2), fragments: [{ type: 'RESPONSE', content: 'other branch' }] },
+      {
+        id: 3,
+        parent_id: 1,
+        role: 'ASSISTANT',
+        inserted_at: at(2),
+        // 未选中分支：非正文类型与 content 非字符串的片段都被 canonical 提取跳过。
+        fragments: [
+          { type: 'RESPONSE', content: 'other branch' },
+          { type: 'TOOL_SEARCH', queries: ['q'], results: [] },
+          { type: 'RESPONSE', content: 123 },
+        ],
+      },
     ],
   })
 
