@@ -54,6 +54,16 @@ export function ensureErasureTable(db: MemDb): void {
   `)
 }
 
+/** 合规擦除完成后的级联钩子；旁挂存储（如会话导入桥）注册回调级联清理，本文件不含任何旁挂知识。 */
+export type ErasureHook = (db: MemDb, inp: EraseInput) => void
+
+const erasureHooks: ErasureHook[] = []
+
+/** 注册一个合规擦除级联钩子；erasePii 物理删 + 插墓碑后依注册序触发。 */
+export function registerErasureHook(hook: ErasureHook): void {
+  erasureHooks.push(hook)
+}
+
 /**
  * 合规擦除唯一句柄。同事务三抹一插：mem_raw + fts 随父（rowid 删，String(id) 无 'raw:' 前缀）
  * + id_map 置 #erased（按 local_id 循环）+ episode 行及其 'ep:' fts 物理删 + 插墓碑。
@@ -110,5 +120,8 @@ export function erasePii(db: MemDb, inp: EraseInput, isApproved: (ticketId: stri
     for (const r of ids) ins.run(inp.ticketId, inp.targetTicket, String(r.id), inp.legalBasis, inp.approverA, inp.approverB)
     return ids.length + epIds.length
   })
-  return { erased: tx() }
+  const erased = tx()
+  // 物理删 + 墓碑落地后触发级联钩子；未注册钩子时行为与原先完全一致。
+  for (const hook of erasureHooks) hook(db, inp)
+  return { erased }
 }

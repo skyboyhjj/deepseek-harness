@@ -37,9 +37,11 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-deepseek-chat-import-router": "workspace:*"
+    "@deepseek-ai/dsh-deepseek-chat-import-router": "workspace:*",
+    "@deepseek-ai/dsh-superagent": "workspace:*"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-deepseek-chat-import-router": "workspace:*"
+    "@deepseek-ai/dsh-deepseek-chat-import-router": "workspace:*",
+    "@deepseek-ai/dsh-superagent": "workspace:*"
   }
 }

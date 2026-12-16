@@ -10713,6 +10713,9 @@ importers:
       '@deepseek-ai/dsh-deepseek-chat-import-router':
         specifier: workspace:*
         version: link:../deepseek-chat-import-router
+      '@deepseek-ai/dsh-superagent':
+        specifier: workspace:*
+        version: link:../superagent
 
   packages/experimental/claude-code-mods:
     dependencies:

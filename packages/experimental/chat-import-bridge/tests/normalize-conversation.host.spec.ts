@@ -40,8 +40,8 @@ it('本地发号 + id-map：外来 id 只入 id-map，本地另发 localId（H3�
     ['2', 'c1'],
   ])
   expect(norm.idMap).toEqual([
-    { source: 'deepseek-v3', sourceId: '1', localId: 'c0' },
-    { source: 'deepseek-v3', sourceId: '2', localId: 'c1' },
+    { source: 'deepseek-v3', sourceId: 'session-1:1', localId: 'c0' },
+    { source: 'deepseek-v3', sourceId: 'session-1:2', localId: 'c1' },
   ])
   // 树边用外来 id 保留（H1）。
   expect(norm.tree.map(n => n.parentForeignId)).toEqual([null, '1'])
@@ -81,4 +81,15 @@ it('think 独立挂、title/createdAt 透传、origin 恒 derived 封顶', () =>
   expect(norm.tree[0]!.think).toBeNull()
   expect(norm.origin).toBe('derived')
   expect(norm.confidenceCap).toBe(0.5)
+})
+
+it('重复 foreignId 复用 localId，id-map 只记一次', () => {
+  const norm = normalizeConversation(payload({
+    messages: [msg({ id: '1' }), msg({ id: '1' })],
+  }))
+
+  expect(norm.tree.map(n => n.localId)).toEqual(['c0', 'c0'])
+  expect(norm.idMap).toEqual([
+    { source: 'deepseek-v3', sourceId: 'session-1:1', localId: 'c0' },
+  ])
 })

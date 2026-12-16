@@ -9,9 +9,16 @@
     "src/types.ts",
     "src/bridge.ts",
     "src/normalize-conversation.ts",
+    "src/schema.ts",
+    "src/trust.ts",
+    "src/project.ts",
+    "src/snapshot-store.ts",
+    "src/tombstone.ts",
+    "src/import-conversation.ts",
     "src/index.ts"
   ],
   "references": [
-    { "path": "../deepseek-chat-import-router/tsconfig.host.json" }
+    { "path": "../deepseek-chat-import-router/tsconfig.host.json" },
+    { "path": "../superagent" }
   ]
 }

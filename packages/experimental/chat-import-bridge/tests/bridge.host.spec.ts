@@ -118,3 +118,11 @@ it('未知 canonical role 抛 BridgeMappingError，不静默归一', () => {
   const unknown = { id: '1', parentId: null, role: 'SYSTEM', text: 'x', think: null, timestamp: BASE } as unknown as CanonicalMessage
   expect(() => canonicalToConversationPayload(conversation({ tree: [unknown] }))).toThrow(BridgeMappingError)
 })
+
+it('未知 source 派生空串 source_version（兜底，不伪造）', () => {
+  const payload = canonicalToConversationPayload(conversation({
+    tree: [],
+    source: 'unknown' as unknown as ConvertedConversation['source'],
+  }))
+  expect(payload.source_version).toBe('')
+})

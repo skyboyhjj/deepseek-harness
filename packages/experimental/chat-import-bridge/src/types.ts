@@ -85,6 +85,7 @@ export interface ConversationTreeNode {
 /** id-map 条目：(source, sourceId) → localId，外来 id 只查重不当主键。 */
 export interface IdMapEntry {
   readonly source: ImportSource
+  /** 复合 (sessionId, id)，全局唯一（§4.3）；对应 id_map 表的 foreign_id。 */
   readonly sourceId: string
   readonly localId: string
 }

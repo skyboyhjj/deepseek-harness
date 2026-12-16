@@ -23,7 +23,8 @@ export function normalizeConversation(payload: BridgeConversationPayload): Norma
     if (existing !== undefined) return existing
     const localId = `c${seq++}`
     localIdOf.set(foreignId, localId)
-    idMap.push({ source: payload.source, sourceId: foreignId, localId })
+    // source_id = (sessionId, id) 复合，全局唯一（§4.3）；写 id_map 的 foreign_id 直接用它。
+    idMap.push({ source: payload.source, sourceId: `${payload.sessionId}:${foreignId}`, localId })
     return localId
   }
 
