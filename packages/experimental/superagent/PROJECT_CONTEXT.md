@@ -67,7 +67,7 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
 - 默认分支 `super-agent`；feature 分支 `feat/superagent-ms-mem`（已通过 PR #2~#5 合入 super-agent）。
 - 本链已封棺：`8ac3ab2 → … → 0b5ad64cc2 → fb4d5548b0(R-8x) → eb6a20ab91 → cf8c20307a → b1e23fdb(PR#3) → 3709fff5(PR#4) → dd67e7f56d(p1-verify) → 061501d7(PR#5)`。
 
-## 已完成（MS-MEM 链，刀0 → L5）
+## 已完成（MS-MEM 链，刀0 → L6-a）
 
 | 刀 | 级别 | commit |
 |----|------|--------|
@@ -76,6 +76,8 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
 | 刀3.5 信任根轮换（status-map） | L5 门口 | `7b50934797`/`0b5ad64cc2` |
 | R-8x 合规擦除通道（墓碑真删） | L4+ | `fb4d5548b0` |
 | L5 换手不翻车（真锚落地 + P1 当众真跑） | ✅ 收口 | PR #3~#5 |
+| §0 公理落地（G0-1/2 可重建性+投影器反向验 + G0.5 哨兵） | 立宪 | `7fdb075ed5`/`43e05b7e0b` |
+| L6-a 跨仓互认机制（白名单+复合keyId+分档trust） | 机制落地·数据休眠 | PR #7 `99540431ed` |
 
 **§0 公理**（v1.6）：日志全记，视图只投影干净的；导入只写存储，进视图走独立投影。墓碑真删/信任二轴/迁移重放/换手不翻车全是它的推论。
 
