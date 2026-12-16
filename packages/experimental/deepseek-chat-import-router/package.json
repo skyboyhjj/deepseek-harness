@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-deepseek-chat-import-router",
   "description": "Route a DeepSeek chat export archive to the matching importer (v3 or legacy) through one entry point",
-  "version": "0.1.0",
+  "version": "0.2.2-rc.5",
   "publishConfig": {
     "access": "public"
   },

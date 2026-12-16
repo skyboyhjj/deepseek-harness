@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-deepseek-chat-import-legacy",
   "description": "Import legacy DeepSeek chat exports (ChatGPT-style mapping trees) as DSH Session seeds",
-  "version": "0.1.0",
+  "version": "0.2.2-rc.5",
   "publishConfig": {
     "access": "public"
   },
