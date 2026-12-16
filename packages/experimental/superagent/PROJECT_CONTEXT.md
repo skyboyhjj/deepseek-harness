@@ -89,5 +89,7 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
 - [ ] **G1 两路径一致门（触发条件见下，任一命中即开刀，不再「不急」）**——增量维护的视图（`insertMemRaw`/`curateOnClose` 写 fts + `erasePii` 删 fts）必须 ≡ `projectAll()` 全量重投影；立完整对拍门保证两条路径一致，防增量路径漏更导致视图与日志漂移（§0 公理落地后引入的共存路径）。
   - 触发条件：① 增量路径再新增一个写点（新字段/新视图面/`curateOnClose` 加逻辑）→ 每多一个写点分叉面就多一块；② `projectAll()` 的 id 派生口径（`String(id)`/`'ep:'+id`）被任何一处复用或改动 → 口径两份拷贝分叉是时间问题；③ 出现任何「视图和日志对不上」的线上现象（哪怕一次）→ 漂移已发生，门事后补也要补。
   - 已埋活哨兵：`g0-projection.spec.ts` 的「G0.5 增量视图 ≡ projectAll 抽检」——现在增量为 0 漂移会绿；将来增量漏更，这条先红，自动逼开整刀（等价于触发条件③自动化）。
-- [x] **N4 zip-bomb flaky（已排查+修复）**——根因：`stageZip` 抛 `ZipBomb` 前对前 2048 条目逐个 `mkdirSync`+`writeFileSync`（2048 次文件系统写），隔离 ~2.5s、全量并发磁盘争抢推到 ~4.5~6s，偶发超 5s 默认超时。修复：`portable.spec.ts` N4 条目数测试超时放宽到 15000ms（非逻辑 bug，`stage.ts` 未动）。
+- [x] **N4 zip-bomb flaky（已收口 + 真债挂账）**：
+  - ✅ **已收口（测试侧超时 5s→15s）**——`portable.spec.ts` N4 条目数测试超时放宽到 15000ms，CI 不再 flaky。根因：`stageZip` 抛 `ZipBomb` 前对 2048 条目逐个 `mkdirSync`+`writeFileSync`，全量并发磁盘争抢超 5s 默认超时（非逻辑 bug）。
+  - ⏳ **真债待还（stage.ts 治本）**——`stageZip` 抛 `ZipBomb` 前**仍会落盘 2048 条目（先写后判）**，大 zip 下有真实 IO 浪费 + 磁盘残留。治本 = 先数条目、超阈即抛、不落盘。属内核改动，需单独防线 PR，不在红队侧做。
 - [ ] **真实 issuer 数据待填**——L6-a 机制已落地（10 条测试验机制，`trusted-issuers.json` 的 `issuers` 空 = 机制休眠·非缺陷）。拿到第二仓 `{owner}/{repo}` + keyId + 公钥后，填 `trusted-issuers.json`（纯配置提交，不碰代码），填完跑一次 L6 真实互认冒烟（非模拟）才算端到端通。
