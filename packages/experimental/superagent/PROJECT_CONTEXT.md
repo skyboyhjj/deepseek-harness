@@ -16,7 +16,7 @@
 | 文件 | 用途 |
 |------|------|
 | `src/memory.ts` | 记忆层 schema + 唯一写原语 `insertMemRaw`（INV-1=1）+ 召回 `queryMem`（LEFT JOIN mem_raw，CAST 不赌亲和） |
-| `src/erasure.ts` | 唯一擦除句柄 `erasePii` + `ensureErasureTable`（全仓唯一 `DELETE mem_raw`） |
+| `src/erasure.ts` | 唯一擦除句柄 `erasePii` + `ensureErasureTable`（全仓唯一 `DELETE mem_raw`）+ 通用 `registerErasureHook`（合规擦除级联注册点，桥 MVP PR#14 引入） |
 | `src/portable/export.ts` | 导出 `.hmpkg`（scope 门 + 墓碑黑名单 NOT EXISTS） |
 | `src/portable/import.ts` | 导入（验签→normalize→写原语→id_map 判重→进向 `foreignId→target_id` 墓碑闸） |
 | `src/portable/normalizer.ts` | 归一化（memory/ticket 扁平；**conversation 走 V13 拓扑，本刀 it.todo**） |
@@ -83,7 +83,8 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
 
 ## 待办事项
 
-- [ ] **conversation 刀（V13 拓扑完整性）**——conversation payload 的 import + V13 拓扑校验（环 `A→B→A` / parent_id 悬空 / 超深嵌套 → 整包拒，迭代化不死循环不栈溢），并把 `N10-topo` it.todo 转真。**归属 conversation 子系统，非 MS-MEM 链账；当前 `normalizer.ts:35` 是 `TodoError` 占位。**
+- [x] **conversation 刀（V13 conversation payload import）**——桥 MVP 已落地（PR #14，`dsh-chat-import-bridge` 包 + `registerErasureHook`）：canonical → conversation payload → `conv_snapshot`/`conv_message` 落盘（replace 快照）+ mem_raw 派生投影（derived 封顶 0.5）。`normalizer.ts:35` 的 `TodoError` 保留为正名后的死路（.hmpkg 包路径按设计不支持 conversation，桥走自编排直导，不经 importPkg）。
+- [ ] **V13 拓扑校验（环/悬空父/超深嵌套）**——conversation 树遍历的环检测、`parent_id` 悬空检测、超深嵌套，仍挂账（桥 `normalizeConversation` 未做环/悬空校验）。`N10-topo` it.todo 转真时一起转。
 - [ ] **L6 跨仓互认**——进向 `foreignId→target_id` 单字段的跨仓同号异源 Known Limitation，需真工单驱动。
 - [ ] `N10-topo` it.todo（同 V13，conversation 刀转实时一起转真；`tests/redteam/test/portable.redteam.spec.ts:198`）。
 - [ ] **G1 两路径一致门（触发条件见下，任一命中即开刀，不再「不急」）**——增量维护的视图（`insertMemRaw`/`curateOnClose` 写 fts + `erasePii` 删 fts）必须 ≡ `projectAll()` 全量重投影；立完整对拍门保证两条路径一致，防增量路径漏更导致视图与日志漂移（§0 公理落地后引入的共存路径）。
@@ -93,3 +94,18 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
   - ✅ **已收口（测试侧超时 5s→15s，PR#8）**——`portable.spec.ts` N4 条目数测试超时放宽到 15000ms，CI 不再 flaky。根因：`stageZip` 抛 `ZipBomb` 前对 2048 条目逐个 `mkdirSync`+`writeFileSync`，全量并发磁盘争抢超 5s 默认超时（非逻辑 bug）。
   - ✅ **治本已清（stage.ts 先数后写·超阈即抛·零落盘，PR#9）**——`stageZip` 判定前置：先读 central directory 元数据纯内存判完（条目数/symlink/逃逸/深度/重复/总解压大小/压缩比），全过才落盘；拒绝路径磁盘写入=0（治本前会落盘 2048 条目）。三闸阈值逐字保留，拒绝从 ~2.5-6s 降到 ~10ms（15s 超时保留作宽松上限）。
 - [ ] **真实 issuer 数据待填**——L6-a 机制已落地（10 条测试验机制，`trusted-issuers.json` 的 `issuers` 空 = 机制休眠·非缺陷）。拿到第二仓 `{owner}/{repo}` + keyId + 公钥后，填 `trusted-issuers.json`（纯配置提交，不碰代码），填完跑一次 L6 真实互认冒烟（非模拟）才算端到端通。
+
+## 挂账清单（conversation 导入链 · 桥 MVP PR#14 落地后的剩余账）
+
+> 主线（conversation 导入：converter → canonical → 桥 → conv_snapshot + mem_raw 派生投影）已贯通。以下均挂账，有触发条件、不阻塞主线。
+
+| 账 | 说明 | 触发条件 |
+|----|------|---------|
+| `importArchive` 拉取式入口 | = `converter.convert` + `bridge.importConversation` 两行胶水，属上层编排，违反桥「只认 canonical」边界 | 多调用方重复时才抽共享编排层（放桥包外） |
+| router 包 coverage/lint 基干清扫 | `v3/legacy/index/upload` 无 per-file 测试 + 6 oxlint 错误（`origin/custom` 引入时未收口） | 独立 PR，不插队主线 |
+| legacy 完整树重建 | `parseLegacyConversation` 丢树（节点 id 被 sequence 替换），本刀降级单链 + `treeComplete=false` | legacy 专项刀 |
+| `kind` 联合松绑 `'v3'\|'legacy'` → 开放 | 通用路由却绑死 DeepSeek 两代 | 接第二源 |
+| ChatGPT/Claude converter | 复用 legacy mapping 树线性化（ChatGPT）或线性链（Claude） | 接对应源 |
+| canonical `role` 容纳 system/tool | 接 ChatGPT/Claude 时它们有 system/tool 角色（丢弃不断链） | 接对应源 |
+| 包名去 `deepseek-` 前缀正名 | `deepseek-chat-import-router`/`-bridge` 名不副实（通用路由却带 deepseek-） | 独立决策 |
+| `sourceVersion` 细粒度透出 | 桥 `source_version` 现从 `source` 派生（v3→'3'/legacy→'legacy'）；要 v3.1/v3.2 细粒度版本号需 canonical 契约补 `sourceVersion` 字段 | 接细粒度版本源时 |
