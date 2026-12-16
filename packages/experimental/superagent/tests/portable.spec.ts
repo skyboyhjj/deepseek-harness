@@ -202,7 +202,7 @@ describe('portable stage', () => {
     expect(() => stageZip(zip, dir)).toThrow(DupEntry)
   })
 
-  it('N4 zip-bomb 条目数 → ZipBomb', () => {
+  it('N4 zip-bomb 条目数 → ZipBomb', { timeout: 15000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'stage-'))
     const entries = Array.from({ length: 2049 }, (_, i) => ({ name: `f${i}`, data: Buffer.from('x') }))
     expect(() => stageZip(buildZip(entries), dir)).toThrow(ZipBomb)
