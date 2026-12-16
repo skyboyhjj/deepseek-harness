@@ -3,5 +3,10 @@
     "pub": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAFWDz3pKwP7HjJGVnN0BGLD0vO0qYHqhVPx5wqsQtSgc=\n-----END PUBLIC KEY-----\n",
     "status": "active",
     "note": "真锚；安全团队下发。私钥走 CI secret HMPKG_LOCAL_SELF_KEY，绝不进仓"
+  },
+  "skyboyhjj/daodejing-kb/daode-r1-20261216": {
+    "pub": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAvtTaR9ZhEk2IpMytDiCFsYZdu36hw/u8zD+MWDxkmSk=\n-----END PUBLIC KEY-----\n",
+    "status": "active",
+    "note": "daodejing-kb 跨仓信任边（2a 只签不验）；私钥在仓外"
   }
 }
