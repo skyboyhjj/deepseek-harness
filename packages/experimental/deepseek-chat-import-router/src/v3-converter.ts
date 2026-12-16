@@ -12,13 +12,14 @@ import type { ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attach
 import { ExportSourceError, openExportArchive } from '@deepseek-ai/dsh-deepseek-chat-import/src/archive.ts'
 import type { ExportArchive, ExportEntryError, ExportStreamHandler } from '@deepseek-ai/dsh-deepseek-chat-import/src/archive.ts'
 import { convertConversation, selectBranch } from '@deepseek-ai/dsh-deepseek-chat-import/src/conversation.ts'
-import type { ConvertConversationOptions, ConvertedConversation as V3ConvertedConversation } from '@deepseek-ai/dsh-deepseek-chat-import/src/conversation.ts'
+import type { ConvertConversationOptions } from '@deepseek-ai/dsh-deepseek-chat-import/src/conversation.ts'
 import {
-  exportManifest, exportSessionFile, exportSessionIndex, parseKnownFragment, SUPPORTED_EXPORT_FORMAT_VERSION,
+  exportManifest, exportSessionFile, exportSessionIndex, parseExportTime, parseKnownFragment, SUPPORTED_EXPORT_FORMAT_VERSION,
 } from '@deepseek-ai/dsh-deepseek-chat-import/src/format.ts'
 import type { ExportSessionFile } from '@deepseek-ai/dsh-deepseek-chat-import/src/format.ts'
 import type { DeepseekChatImportFailureReason } from '@deepseek-ai/dsh-deepseek-chat-import/src/types.ts'
-import type { ArchiveConverter, ConvertOptions, ConvertSkip } from './converter.ts'
+import { canonicalText, canonicalThink } from './converter.ts'
+import type { ArchiveConverter, CanonicalMessage, ConvertOptions, ConvertedConversation, ConvertSkip } from './converter.ts'
 
 /** 归档内声明导出格式版本的入口。 */
 const MANIFEST_ENTRY = 'manifest.json'
@@ -90,7 +91,7 @@ export const v3Converter: ArchiveConverter = {
     const chosen = new Set(ranked.map(row => row.id))
 
     const convertOptions: ConvertConversationOptions = { createId: options.createId, maxTitleBytes: options.maxTitleBytes }
-    const conversions = new Map<string, V3ConvertedConversation>()
+    const conversions = new Map<string, ConvertedConversation>()
     /** 已被处理过（成功或失败）的会话入口。 */
     const handled = new Set<string>()
 
@@ -127,7 +128,7 @@ export const v3Converter: ArchiveConverter = {
     signal.throwIfAborted()
 
     // 归档里始终没有的会话：上报为跳过。按 index 顺序组装最终结果。
-    const conversations: V3ConvertedConversation[] = []
+    const conversations: ConvertedConversation[] = []
     for (const row of ranked) {
       const conversion = conversions.get(row.id)
       if (conversion === undefined) {
@@ -205,10 +206,34 @@ function convertWithStoredImages(
   file: ExportSessionFile,
   stored: ReadonlyMap<string, StoredImage>,
   options: ConvertConversationOptions,
-): V3ConvertedConversation {
-  if (attachments === undefined) return convertConversation(file, options)
-  const images = referencedImages(warn, imagePlan(file), stored)
-  return convertConversation(file, images.size === 0 ? options : { ...options, images })
+): ConvertedConversation {
+  const images = attachments === undefined ? undefined : referencedImages(warn, imagePlan(file), stored)
+  const conversion = images === undefined || images.size === 0
+    ? convertConversation(file, options)
+    : convertConversation(file, { ...options, images })
+  return {
+    ...conversion,
+    sessionId: file.id,
+    currentMessageId: file.current_message_id == null ? null : String(file.current_message_id),
+    tree: canonicalTree(file),
+    source: 'deepseek-v3',
+    treeComplete: true,
+  }
+}
+
+/**
+ * 把整棵导出消息树映射为 canonical 消息，含未选中分支。源文件的 zod schema 仍按 DeepSeek
+ * 原始的 numeric id 校验，只在源到 canonical 这一步转成 string。
+ */
+function canonicalTree(file: ExportSessionFile): CanonicalMessage[] {
+  return file.messages.map(message => ({
+    id: String(message.id),
+    parentId: message.parent_id === null ? null : String(message.parent_id),
+    role: message.role,
+    text: canonicalText(message.fragments),
+    think: canonicalThink(message.fragments),
+    timestamp: parseExportTime(message.inserted_at) ?? null,
+  }))
 }
 
 /**

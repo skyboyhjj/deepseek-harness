@@ -7,8 +7,11 @@
 
 import { unzipSync } from 'fflate'
 import { convertConversation } from '@deepseek-ai/dsh-deepseek-chat-import-legacy/src/conversation.ts'
+import { parseLegacyConversation } from '@deepseek-ai/dsh-deepseek-chat-import-legacy/src/format.ts'
+import type { LegacyLinearConversation } from '@deepseek-ai/dsh-deepseek-chat-import-legacy/src/format.ts'
 import { parseLegacyArchive } from '@deepseek-ai/dsh-deepseek-chat-import-legacy/src/archive.ts'
-import type { ArchiveConverter, ConvertedConversation, ConvertSkip } from './converter.ts'
+import { canonicalText, canonicalThink } from './converter.ts'
+import type { ArchiveConverter, CanonicalMessage, ConvertedConversation, ConvertSkip } from './converter.ts'
 
 /** 旧版导出的会话条目。 */
 const CONVERSATIONS_ENTRY = 'conversations.json'
@@ -34,7 +37,17 @@ export const legacyConverter: ArchiveConverter = {
       try {
         const conversion = convertConversation(value, convertOptions)
         title = conversion.title
-        converted.push(conversion)
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- convertConversation 成功即表明同一个值已解析通过。
+        const file = parseLegacyConversation(value)!
+        converted.push({
+          ...conversion,
+          sessionId: file.id,
+          // 旧版导出没有当前分支锚，null 让消费方按最大 id 兜底，即降级单链的末端。
+          currentMessageId: null,
+          tree: degradedTree(file),
+          source: 'deepseek-legacy',
+          treeComplete: false,
+        })
       } catch (error) {
         signal.throwIfAborted()
         const reason = errorText(error)
@@ -44,6 +57,21 @@ export const legacyConverter: ArchiveConverter = {
     }
     return { conversations: converted, conversationCount: conversations.length, skipped }
   },
+}
+
+/**
+ * 旧版导出在展平时丢弃了节点 id 与树，只剩线性消息序列，因此降级为单链：消息 id 用序号合成，
+ * 父节点指向前一条，`treeComplete: false` 声明它不是导出中的真树。
+ */
+function degradedTree(file: LegacyLinearConversation): CanonicalMessage[] {
+  return file.messages.map((message, index) => ({
+    id: String(index),
+    parentId: index === 0 ? null : String(index - 1),
+    role: message.role,
+    text: canonicalText(message.fragments),
+    think: canonicalThink(message.fragments),
+    timestamp: message.time,
+  }))
 }
 
 /** 列出 ZIP 的入口名；不是可读 ZIP 时为 undefined。 */
