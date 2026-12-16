@@ -10708,6 +10708,15 @@ importers:
         specifier: ^4.23.13
         version: 4.23.13
 
+  packages/experimental/chat-import-bridge:
+    dependencies:
+      '@deepseek-ai/dsh-deepseek-chat-import-router':
+        specifier: workspace:*
+        version: link:../deepseek-chat-import-router
+      '@deepseek-ai/dsh-superagent':
+        specifier: workspace:*
+        version: link:../superagent
+
   packages/experimental/claude-code-mods:
     dependencies:
       '@deepseek-ai/dsh-brand':

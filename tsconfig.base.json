@@ -578,6 +578,7 @@
       "@deepseek-ai/dsh-deepseek-chat-import": ["./packages/experimental/deepseek-chat-import/src"],
       "@deepseek-ai/dsh-deepseek-chat-import-legacy": ["./packages/experimental/deepseek-chat-import-legacy/src"],
       "@deepseek-ai/dsh-deepseek-chat-import-router": ["./packages/experimental/deepseek-chat-import-router/src"],
+      "@deepseek-ai/dsh-chat-import-bridge": ["./packages/experimental/chat-import-bridge/src"],
       "@deepseek-ai/dsh-deepseek-llm-api-extensions": ["./packages/llm/deepseek-llm-api-extensions/src"],
       "@deepseek-ai/dsh-deliverable-file-references": ["./packages/deliverables/deliverable-file-references/src"],
       "@deepseek-ai/dsh-deque": ["./packages/util/deque/src"],
