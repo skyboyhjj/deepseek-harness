@@ -5,4 +5,5 @@
  */
 
 export { BRIDGE_SCHEMA_VERSION, BridgeMappingError, canonicalToConversationPayload } from './bridge.ts'
-export type { BridgeConversationMessage, BridgeConversationPayload, BridgeMemoryPayload, PayloadRole } from './types.ts'
+export { normalizeConversation } from './normalize-conversation.ts'
+export type { BridgeConversationMessage, BridgeConversationPayload, BridgeMemoryPayload, ConversationTreeNode, IdMapEntry, NormalizedConversation, PayloadRole } from './types.ts'

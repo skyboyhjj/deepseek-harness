@@ -30,6 +30,8 @@ export function canonicalToConversationPayload(conversation: ConvertedConversati
     source: conversation.source,
     source_version: deriveSourceVersion(conversation.source),
     sessionId: conversation.sessionId,
+    title: conversation.title,
+    createdAt: conversation.createdAt,
     currentMessageId: conversation.currentMessageId,
     treeComplete: conversation.treeComplete,
     messages: conversation.tree.map(message => toPayloadMessage(message, conversation.createdAt)),

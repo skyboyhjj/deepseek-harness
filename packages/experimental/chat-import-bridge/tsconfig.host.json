@@ -8,6 +8,7 @@
   "files": [
     "src/types.ts",
     "src/bridge.ts",
+    "src/normalize-conversation.ts",
     "src/index.ts"
   ],
   "references": [

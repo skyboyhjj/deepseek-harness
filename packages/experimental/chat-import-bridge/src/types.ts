@@ -35,6 +35,10 @@ export interface BridgeConversationPayload {
   readonly source_version: string
   /** 会话级稳定 id（导出侧）；三元组键之一。 */
   readonly sessionId: string
+  /** 归一化后的标题；缺失或归一化为空时为 null。 */
+  readonly title: string | null
+  /** 首个事件的 epoch 毫秒，作为会话创建时间。 */
+  readonly createdAt: number
   /** 当前分支入口；null 表示导出未声明，消费方按最大 id 兜底。 */
   readonly currentMessageId: string | null
   /** tree 是否完整；false 表示降级单链（如 legacy）。 */
@@ -58,4 +62,48 @@ export interface BridgeMemoryPayload {
   /** 源与源内 id，走 id-map 判重，不当本地主键。 */
   readonly source: ImportSource
   readonly source_id: string
+}
+
+/** 一个 conversation 树节点（落盘准备层）：本地发号 + 保留外来 id 树边。 */
+export interface ConversationTreeNode {
+  /** 本地生成（c0/c1...），非外来 id；不当主键语义。 */
+  readonly localId: string
+  /** 外来 canonical 消息 id（string）；写入 id-map，不当本地主键。 */
+  readonly foreignId: string
+  /** 树边，指向父节点的 foreignId；根为 null。 */
+  readonly parentForeignId: string | null
+  /** 角色（已归一为小写）；非 user/assistant 允许存在，但不进画像。 */
+  readonly role: PayloadRole
+  /** 正文（canonicalText），剥壳交给写入口。 */
+  readonly body: string
+  /** think 独立挂，不进检索/画像；无则 null。 */
+  readonly think: string | null
+  /** inserted_at 的 epoch 毫秒；缺失为 null。 */
+  readonly timestamp: number | null
+}
+
+/** id-map 条目：(source, sourceId) → localId，外来 id 只查重不当主键。 */
+export interface IdMapEntry {
+  readonly source: ImportSource
+  readonly sourceId: string
+  readonly localId: string
+}
+
+/** conversation payload 的落盘准备形态：树保真 + 本地发号 + origin 盖戳。 */
+export interface NormalizedConversation {
+  readonly source: ImportSource
+  readonly sessionId: string
+  readonly title: string | null
+  readonly createdAt: number
+  /** 当前分支入口的本地 id；null 表示未声明（legacy）。 */
+  readonly currentLocalId: string | null
+  readonly treeComplete: boolean
+  /** 保真树（H1）。 */
+  readonly tree: readonly ConversationTreeNode[]
+  /** (source, sourceId)→localId 映射（H3）。 */
+  readonly idMap: readonly IdMapEntry[]
+  /** 恒 derived（H2）。 */
+  readonly origin: 'derived'
+  /** 外来信度硬封顶（H2）。 */
+  readonly confidenceCap: 0.5
 }
