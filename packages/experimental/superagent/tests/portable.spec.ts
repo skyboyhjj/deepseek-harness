@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import { deflateRawSync } from 'node:zlib'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { appendNote, asData, insertMemRaw, openMemDb, queryMem } from '../src/memory.ts'
@@ -212,6 +212,39 @@ describe('portable stage', () => {
     const dir = mkdtempSync(join(tmpdir(), 'stage-'))
     const zip = buildZip([{ name: 'bomb', data: Buffer.alloc(100_000, 'a'), method: 8 }])
     expect(() => stageZip(zip, dir)).toThrow(ZipBomb)
+  })
+
+  it('S-1 超限 zip 拒绝后 stage 目录零新增文件（先数后写·拒绝零落盘）', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    const entries = Array.from({ length: 2049 }, (_, i) => ({ name: `f${i}`, data: Buffer.from('x') }))
+    expect(() => stageZip(buildZip(entries), dir)).toThrow(ZipBomb)
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  it('S-4 总解压大小闸 → ZipBomb（拒绝零落盘）', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    const zip = buildZip([{ name: 'big', data: Buffer.alloc(65 * 1024 * 1024, 'a'), method: 8 }])
+    expect(() => stageZip(zip, dir)).toThrow(ZipBomb)
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  it('S-7 合法 zip 解压逐字节一致（STORE + DEFLATE）', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    const store = 'store content'
+    const deflate = 'deflate content '.repeat(100)
+    stageZip(buildZip([
+      { name: 'store.txt', data: Buffer.from(store) },
+      { name: 'sub/deflate.txt', data: Buffer.from(deflate), method: 8 },
+    ]), dir)
+    expect(readFileSync(join(dir, 'store.txt'), 'utf8')).toBe(store)
+    expect(readFileSync(join(dir, 'sub/deflate.txt'), 'utf8')).toBe(deflate)
+  })
+
+  it('S-8 恰好 2048 条目合法包不误拒', { timeout: 15000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    const entries = Array.from({ length: 2048 }, (_, i) => ({ name: `f${i}`, data: Buffer.from('x') }))
+    stageZip(buildZip(entries), dir)
+    expect(readdirSync(dir).length).toBe(2048)
   })
 })
 

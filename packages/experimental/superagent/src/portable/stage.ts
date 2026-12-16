@@ -71,13 +71,16 @@ export function safeEntry(stageDir: string, entryName: string): string {
   return out
 }
 
-interface ParsedEntry {
+/** central directory 只读元数据（不含条目数据体）：判定时不读、不解压数据。 */
+interface CentralEntry {
   readonly name: string
   readonly isSymlink: boolean
   readonly method: number
   readonly compressedSize: number
   readonly uncompressedSize: number
-  readonly data: Buffer
+  readonly localOffset: number
+  readonly nameLen: number
+  readonly extraLen: number
 }
 
 /**
@@ -87,29 +90,36 @@ interface ParsedEntry {
  * @param stageDir - 暂存根目录。
  */
 export function stageZip(zipBytes: Buffer, stageDir: string): void {
+  const entries = readCentralDirectory(zipBytes)
+  // 阶段1：全部判定（纯内存，零落盘）——先数后写，超阈即抛
+  if (entries.length > STAGE_LIMITS.maxEntries) throw new ZipBomb('entries')
   const seen = new Set<string>()
-  let entries = 0
+  const targets: string[] = []
   let unpacked = 0
-  for (const e of readZipEntries(zipBytes)) {
-    if (++entries > STAGE_LIMITS.maxEntries) throw new ZipBomb('entries')
+  for (const e of entries) {
     if (e.isSymlink) throw new LinkEntry(e.name)
     const target = safeEntry(stageDir, e.name)
     if (seen.has(target)) throw new DupEntry(e.name)
     seen.add(target)
+    targets.push(target)
     unpacked += e.uncompressedSize
     if (unpacked > STAGE_LIMITS.maxUnpackBytes) throw new ZipBomb('bytes')
     if (e.uncompressedSize / Math.max(1, e.compressedSize) > STAGE_LIMITS.maxRatio) throw new ZipBomb('ratio')
+  }
+  // 阶段2：所有闸通过后才落盘
+  for (let i = 0; i < entries.length; i++) {
+    const target = targets[i]!
     mkdirSync(target.slice(0, target.lastIndexOf(sep)), { recursive: true })
-    writeFileSync(target, e.data)
+    writeFileSync(target, readEntryData(zipBytes, entries[i]!))
   }
 }
 
-/** 最小 ZIP 读取器：STORE + DEFLATE，中央目录驱动，防本地头伪造。 */
-function readZipEntries(zipBytes: Buffer): ParsedEntry[] {
+/** 最小 ZIP 读取器：STORE + DEFLATE，中央目录驱动，防本地头伪造。只读元数据，不读条目数据体。 */
+function readCentralDirectory(zipBytes: Buffer): CentralEntry[] {
   const eocd = findEocd(zipBytes)
   const count = eocd.readUInt16LE(10)
   const cdOffset = eocd.readUInt32LE(16)
-  const out: ParsedEntry[] = []
+  const out: CentralEntry[] = []
   let off = cdOffset
   for (let i = 0; i < count; i++) {
     if (zipBytes.readUInt32LE(off) !== 0x02014b50) throw new ZipBomb('central-directory')
@@ -122,18 +132,25 @@ function readZipEntries(zipBytes: Buffer): ParsedEntry[] {
     const externalAttrs = zipBytes.readUInt32LE(off + 38)
     const localOffset = zipBytes.readUInt32LE(off + 42)
     const name = zipBytes.toString('utf8', off + 46, off + 46 + nameLen)
-    const data = readLocalData(zipBytes, localOffset, nameLen, extraLen, compressedSize)
     out.push({
       name,
       isSymlink: ((externalAttrs >>> 16) & 0xf000) === 0xa000,
       method,
       compressedSize,
       uncompressedSize,
-      data: method === 8 ? inflateRawSync(data) : data,
+      localOffset,
+      nameLen,
+      extraLen,
     })
     off += 46 + nameLen + extraLen + commentLen
   }
   return out
+}
+
+/** 读单条目数据体（本地头 + 解压）；仅在所有闸通过后按需调用。 */
+function readEntryData(zipBytes: Buffer, e: CentralEntry): Buffer {
+  const data = readLocalData(zipBytes, e.localOffset, e.nameLen, e.extraLen, e.compressedSize)
+  return e.method === 8 ? inflateRawSync(data) : data
 }
 
 function findEocd(zipBytes: Buffer): Buffer {
