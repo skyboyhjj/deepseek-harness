@@ -1046,7 +1046,7 @@ coverage/lint 基干清扫、legacy 完整树、kind 松绑、包名去前缀、
 
 ### 17.8 回收箱 TTL + 清除 实现待办（v1.7 新增，设计已定、待落地）
 
-设计已在 §14.5.1 定死，实现作为**下一刀**（桥 MVP 的生命周期补全，建议 #17，避开与 PR #16 撞号）。落地清单：
+设计已在 §14.5.1 定死，实现作为**下一刀**（桥 MVP 的生命周期补全，建议 #18，#16 坑24 / #17 快照已占用）。落地清单：
 
 - [ ] **schema.ts**：`bridge_tombstone` 扩列 `deleted_at`/`expires_at`/`purged_at`（迁移兼容旧 `erased_at` 行）；新建 `bridge_purge_audit` 表。进 `ensureBridgeSchema`（幂等）。
 - [ ] **tombstone.ts**：`tombstoneSession` 写 `deleted_at`+`expires_at`（=now+ttlDays）；新增 `undeleteSession`（移墓碑+重投影，仅 compliance=0）；新增 `purgeExpired`（扫 expires_at≤now 且 purged_at IS NULL 且 compliance=0 → 物理删快照/投影/id_map + 移墓碑 + 写 audit）。
