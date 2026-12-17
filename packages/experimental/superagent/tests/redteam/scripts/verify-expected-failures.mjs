@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { assertReportRanTests } from './verify-report.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const redteamDir = path.resolve(here, '..');
@@ -47,6 +48,15 @@ try {
   report = JSON.parse(res.stdout);
 } catch {
   console.error('[redteam] 解析 vitest JSON 失败（退出码 ' + res.status + '）：');
+  console.error(res.stdout?.slice(0, 2000) ?? '(空 stdout)');
+  console.error(res.stderr?.slice(0, 2000) ?? '');
+  process.exit(2);
+}
+
+// ★坑24：vitest 没有真正验到任何用例时，无论它自称 success 与否都不得发「全绿」绿证。
+const check = assertReportRanTests(report);
+if (!check.ok) {
+  console.error('[redteam] ' + check.reason + '，判红；stdout 前 2000 字符：');
   console.error(res.stdout?.slice(0, 2000) ?? '(空 stdout)');
   console.error(res.stderr?.slice(0, 2000) ?? '');
   process.exit(2);
