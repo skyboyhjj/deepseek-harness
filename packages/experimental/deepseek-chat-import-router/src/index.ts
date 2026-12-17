@@ -23,6 +23,7 @@ import { ExportSourceError as V3ExportSourceError } from '@deepseek-ai/dsh-deeps
 import { ExportSourceError as LegacyExportSourceError } from '@deepseek-ai/dsh-deepseek-chat-import-legacy/src/archive.ts'
 import { v3Converter } from './v3-converter.ts'
 import { legacyConverter } from './legacy-converter.ts'
+import { claudeConverter } from './claude-converter.ts'
 import type { ArchiveConverter, ConvertedConversation, ConvertOptions, ConvertResult } from './converter.ts'
 import { UPLOAD_PATH } from './protocol.ts'
 import { createUploadRoute } from './upload.ts'
@@ -31,7 +32,7 @@ import { ExportSourceError } from './types.ts'
 import type { DeepseekChatImportRouterLimits, DeepseekChatImportRouterResult, DeepseekChatImportRouterSkip } from './types.ts'
 
 /** 按优先级遍历的 converter 列表；新版（含 manifest.json）优先。 */
-const converters: readonly ArchiveConverter[] = [v3Converter, legacyConverter]
+const converters: readonly ArchiveConverter[] = [v3Converter, legacyConverter, claudeConverter]
 
 export type { CanonicalMessage, ConvertedConversation, ImportSource } from './converter.ts'
 
