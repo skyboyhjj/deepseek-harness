@@ -1,0 +1,28 @@
+# cordis.octop.yml.example —— mcp-client 插件实例：连接 octop-memory serve
+#
+# ⚠️ 凭证隔离（任务书 §4）：
+#  - token 走环境变量 ${OCTOP_TOKEN}，**绝不写入本文件、不进 git**。
+#  - 本文件用 .example 后缀；真实配置（cordis.octop.yml）必须 gitignore。
+#  - token scope 最小：read,write（不授 review/admin）。
+#  - 含 token 明文的一切产物（.octop-probe/ 等）列入 .gitignore。
+#
+# 关键：mcp-client 是 **Cordis 插件**（非库）。配一个实例即自动把 serve 的工具
+# 注册到 ctx.tools 上，形如 mcp__octop-memory__memory_search。
+# 桥（octop-map.ts）只经 ctx.tools 调用，不 import mcp-client 内部符号。
+#
+# 字段对齐 DSH mcp-client 的 StreamableHttpConfig（packages/mcp/mcp-client/src/config.ts）：
+#  - serverName 决定注册前缀 mcp__octop-memory__
+#  - 鉴权走 headers.Authorization（Bearer 静态 token），DSH 无 auth.type/token 形态
+#  - DSH 无 protocolVersion / session / tools.include 字段：协议代由 SDK 2.2.0 自动协商
+#    （§3 实连坐实 SDK 发 2025-06-18、serve 接受，无需写死）；工具白名单由 octop-map.ts 兜底
+
+mcp-client:
+  transport: streamable-http      # §3 实测：Streamable HTTP
+  serverName: octop-memory        # 注册前缀 mcp__octop-memory__
+  url: ${OCTOP_SERVE_URL}         # 例：http://127.0.0.1:8790/mcp/（本地 dev；生产按部署）
+  headers:
+    Authorization: Bearer ${OCTOP_TOKEN}   # 环境变量注入；本地 dev token，scope=read,write
+
+# ─────────── 环境变量（在 shell / .env 注入，不落本文件）───────────
+# OCTOP_TOKEN=omcp_...         # scope=read,write；PII 同级，不入 git/日志/report
+# OCTOP_SERVE_URL=http://127.0.0.1:8790/mcp/
