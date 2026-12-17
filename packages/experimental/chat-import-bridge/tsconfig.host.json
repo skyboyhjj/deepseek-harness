@@ -15,6 +15,7 @@
     "src/snapshot-store.ts",
     "src/tombstone.ts",
     "src/import-conversation.ts",
+    "src/doctor.ts",
     "src/index.ts"
   ],
   "references": [

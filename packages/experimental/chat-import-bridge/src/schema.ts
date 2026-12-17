@@ -41,8 +41,21 @@ const CONV_MESSAGE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_conv_msg_foreign ON conv_message(source, foreign_id)
 `
 
-/** 建桥的快照表（幂等）；自编排入口在导入前调用，不挂 import 副作用。 */
+/** bridge_tombstone：墓碑标记，PK(source, session_id)；只记已擦身份，不抄正文。 */
+const BRIDGE_TOMBSTONE_DDL = `
+  CREATE TABLE IF NOT EXISTS bridge_tombstone (
+    source      TEXT NOT NULL,
+    session_id  TEXT NOT NULL,
+    reason      TEXT NOT NULL,
+    compliance  INTEGER NOT NULL DEFAULT 0,
+    erased_at   TEXT NOT NULL,
+    PRIMARY KEY (source, session_id)
+  )
+`
+
+/** 建桥的快照表 + 墓碑表（幂等）；自编排入口在导入前调用，不挂 import 副作用。 */
 export function ensureBridgeSchema(db: MemDb): void {
   db.exec(CONV_SNAPSHOT_DDL)
   db.exec(CONV_MESSAGE_DDL)
+  db.exec(BRIDGE_TOMBSTONE_DDL)
 }
