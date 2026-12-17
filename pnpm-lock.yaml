@@ -14248,6 +14248,8 @@ importers:
         specifier: workspace:*
         version: link:../../llm/llm
 
+  packages/experimental/octop-bridge: {}
+
   packages/experimental/office-frame-forwarding-bundle:
     dependencies:
       '@deepseek-ai/dsh-client-ui-office-frame-forwarding':
