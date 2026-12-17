@@ -1,7 +1,7 @@
 # 主线纪律快照（bridge MVP 收口）
 
 > 打包时间：2026-12-17
-> 口径：桥 MVP 主线（PR #12~#15）+ 坑 24 加固（PR #16）+ 回收箱模型（任务书 v1.7）已全部闭环。
+> 口径：桥 MVP 主线（#12~#15）+ 坑 24 加固（#16）+ 回收箱模型（v1.7）+ 回收箱实现（#18）+ 扩源首源 Claude（#19）已全部闭环。
 > 本包是这套主线的**纪律快照**：方法论管「为什么/是什么」，SOP 管「怎么核验」，任务书管「核验什么」，可迁移层管「怎么安全进+出」。
 
 ---
@@ -24,6 +24,9 @@
 | `TASK_桥MVP_canonical_to_memraw.md` | 桥 MVP 核心：canonical→conv_snapshot + mem_raw 派生投影 + 墓碑 |
 | `TASK_conversation_import_V13.md` | conversation 导入链（converter→canonical→桥） |
 | `TASK_foundation1_canonical_id_string_v2.md` | 地基一：canonical id 统一为 string + 8 字段 |
+| `TASK_桥MVP_回收箱生命周期_给TRAE.md` | #18 删除侧：回收箱四终态+TTL清除+三态重导+G5行为门，留行派命门（墓碑不物理删、undelete唯一删行点）（已合 `c8c8870fe4`） |
+| `TASK_扩源_Claude官方导出适配器_给TRAE.md` | #19 扩源首源：Claude官方导出适配器（router包内平级，实现ArchiveConverter）；v3三源校准（已合 `9479de1feb`） |
+| `Claude导出包结构_网络核实报告.md` | #19 配套：三源交叉验证（真包+GitHub schema+官方API），text≠正文/导出态≠API态/6种content块（已合 `9479de1feb`） |
 
 ## 三、四份文档的关系（闭环）
 
@@ -46,9 +49,11 @@ SOP v1.1     ──定义──>  怎么核验（三方分离、证据分级、f
 
 **已闭环**：桥 MVP（#12~#15，G1~G4 可执行断言+doctor）、坑 24 加固（#16，单测+CI 双锁）、回收箱模型（v1.7 定死）、验收纪律（SOP v1.1/任务书 §15.6/方法论 v1.8 对齐）、可迁移层 v1.3（删除生命周期可迁移）。
 
+- **#18 回收箱实现**（`c8c8870fe4`）：四终态 + TTL清除 + 三态重导 + G5行为门；留行派命门（墓碑行不物理删、undelete唯一删行点）全程焊死；旧墓碑迁移不复活有显式断言钉死。
+- **#19 扩源首源 Claude**（`9479de1feb`）：router包内 claude-converter 与 v3/legacy 平级，实现 ArchiveConverter；ImportSource/kind 计划内放宽（shape零改动）；正文取 content[] text块（text字段是全块拼接陷阱）、tool/call+tool/result事件复用SessionEvent、零UUID根哨兵、PII三重隔离；G6行为门15条。归一化器分离在第二种源验证成立。
+
 **待办（全触发式）**：
-- 回收箱实现刀（建议编号 **#18**，#16 坑24 / #17 快照已占用）
-- 扩源（ChatGPT/Claude converter）
+- 扩源（ChatGPT converter）
 - MCP 集成（§15.5，Phase 0~4）
 - coverage/lint 基干清扫、legacy 完整树、kind 松绑、包名去前缀、sourceVersion 细粒度等挂账
 
