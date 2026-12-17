@@ -30,7 +30,11 @@ import type { ClaudeConversation, ClaudeMessage } from './claude-schema.ts'
 import { CANONICAL_FRAGMENT_SEPARATOR } from './converter.ts'
 import type { ArchiveConverter, CanonicalMessage, ConvertedConversation, ConvertSkip } from './converter.ts'
 
-/** conversations.json 入口名；detect 据此识别 Claude 归档。 */
+/**
+ * conversations.json 入口名；detect 据此识别 Claude 归档。
+ * 只认单卷；官方大导出可拆 `conversations-NNN.zip` 分卷（各分卷解压到各自文件夹、
+ * 可能相互覆盖），多分卷合并留待大包场景，本刀不处理。
+ */
 const CONVERSATIONS_ENTRY = 'conversations.json'
 
 /** Claude 导入消息的 provider/model 溯源（与 DeepSeek 的 IMPORTED_MODEL_SOURCE 同构）。 */

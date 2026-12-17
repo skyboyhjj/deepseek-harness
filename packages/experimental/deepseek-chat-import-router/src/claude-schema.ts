@@ -122,8 +122,12 @@ function parseContentBlock(value: unknown): ClaudeContentBlock[] {
   }
 }
 
-/** 工具结果 `content` 数组里各块的 `text` 连接（实测块类型为 knowledge/text）。 */
+/**
+ * 工具结果 `content` 的文本：官方 schema 允许 `string` 或块数组两态（真包实测为数组，
+ * 块类型 knowledge/text）。string 直用，数组取各块 `text` 连接，其余为空串。
+ */
 function blockText(value: unknown): string {
+  if (typeof value === 'string') return value
   if (!Array.isArray(value)) return ''
   const blocks: readonly unknown[] = value
   return blocks.map(blockTextOf).join('')

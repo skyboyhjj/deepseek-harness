@@ -321,6 +321,28 @@ describe('Claude converter', () => {
     expect(warnings.some(w => w.includes('no matching tool call'))).toBe(true)
     expect(conv.tree[1]!.text).toBe('答案')
   })
+
+  it('tool_result.content 是 string 态 → 结果文本直用（官方 schema 允许 string 与块数组两态）', async () => {
+    const [conv] = await claudeConvert([
+      conversation('conv-18', 't', [
+        msg({ uuid: 'm1', sender: 'human', blocks: say('q') }),
+        msg({
+          uuid: 'm2',
+          sender: 'assistant',
+          parent: 'm1',
+          blocks: [
+            ...toolUse('toolu_1', 'web_search', { query: 'q' }, '搜索中'),
+            { type: 'tool_result', tool_use_id: 'toolu_1', name: '', content: '字符串结果', is_error: false },
+          ],
+        }),
+      ]),
+    ])
+
+    const results = eventsOf(conv!.events, 'tool/result')
+    expect(results).toHaveLength(1)
+    expect(results[0]!.data.message.content).toEqual([{ type: 'text', text: '字符串结果' }])
+    expect(results[0]!.data.message.isError).toBe(false)
+  })
 })
 
 describe('Claude converter 边界（坏包 / 缺字段 / 时间）', () => {
@@ -464,7 +486,7 @@ describe('Claude 导出窄校验（文件边界）', () => {
           { type: 'tool_result', content: [] },
           { type: 'text', text: 42 },
           { type: 'tool_use', id: 'toolu_1', name: 'web_search' },
-          { type: 'tool_result', tool_use_id: 'toolu_2', content: 'not-a-list' },
+          { type: 'tool_result', tool_use_id: 'toolu_2', content: 42 },
           { type: 'tool_result', tool_use_id: 'toolu_3', content: [{ text: 'a' }, 'raw', null, { other: 1 }, { text: 7 }], is_error: true },
           { type: 'thinking', thinking: 'ignored' },
         ],
