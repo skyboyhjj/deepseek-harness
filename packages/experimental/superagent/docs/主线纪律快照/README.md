@@ -28,6 +28,8 @@
 | `TASK_桥MVP_回收箱生命周期_给TRAE.md` | #18 删除侧：回收箱四终态+TTL清除+三态重导+G5行为门，留行派命门（墓碑不物理删、undelete唯一删行点）（已合 `c8c8870fe4`） |
 | `TASK_扩源_Claude官方导出适配器_给TRAE.md` | #19 扩源首源：Claude官方导出适配器（router包内平级，实现ArchiveConverter）；v3三源校准（已合 `9479de1feb`） |
 | `Claude导出包结构_网络核实报告.md` | #19 配套：三源交叉验证（真包+GitHub schema+官方API），text≠正文/导出态≠API态/6种content块（已合 `9479de1feb`） |
+| `TASK_MCP_Octop集成_桥接共享记忆_给TRAE.md` | #20 对外集成首刀：MCP/Octop 桥接共享记忆；§3 实连探明协议代 legacy 2025-06-18、SDK 2.2.0 兼容、serve 13 工具契约（PR #20 进行中） |
+| `SuperAgent 与 Octop 通过 MCP 集成.md` | #20 配套一手资料：Octop Memory 独立 MCP server、token/scope 三档、工具契约、Phase 0~4 路线 |
 
 ## 三、四份文档的关系（闭环）
 
@@ -55,7 +57,7 @@ SOP v1.1     ──定义──>  怎么核验（三方分离、证据分级、f
 
 **待办（全触发式）**：
 - 扩源（ChatGPT converter）
-- MCP 集成（§15.5，Phase 0~4）
+- MCP 集成（§15.5，Phase 0~4）→ #20 映射层已开 PR（`feat/mcp-octop-bridge`），集成刀（运行时接线）待开
 - coverage/lint 基干清扫、legacy 完整树、kind 松绑、包名去前缀、sourceVersion 细粒度等挂账
 
 ## 五、无害残留
