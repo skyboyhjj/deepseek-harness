@@ -53,7 +53,8 @@ function reprojectSnapshot(db: MemDb, source: string, sessionId: string): void {
   const tx = db.transaction(() => {
     for (const r of rows) {
       const foreignId = `${sessionId}:${r.foreign_id}`
-      // trust 取 untrusted-import（fail-closed 最低档）：原 trust 未落快照，重投影不恢复原档。
+      // trust 取 untrusted-import（fail-closed 最低档）：原 trust 未落快照，重投影不恢复原档（外来记忆永不自动 verified）。
+      // 若将来 conv_snapshot 落 trust 列，可在此恢复原档；当前保守取最低信任。
       const localId = insertMemRaw(db, { ticketId: sessionId, origin: 'derived', body: r.body, confidence: snap.confidence_cap, trust: 'untrusted-import' })
       upsertMap.run(foreignId, source, String(localId))
     }

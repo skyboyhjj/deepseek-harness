@@ -193,5 +193,7 @@ describe('schema 迁移（旧墓碑回填）', () => {
     expect(tomb.expires_at).toBe('2026-01-01T00:00:00.000Z')
     expect(tomb.purged_at).toBeNull()
     expect(db.prepare('SELECT COUNT(*) AS c FROM bridge_purge_audit').get()).toEqual({ c: 0 })
+    // 迁移后旧轻量墓碑（compliance=0, purged_at=NULL）落在回收箱态，不误判活跃（不复活）。
+    expect(stateOf(db, 'deepseek-v3', 'sess-old')).toBe('recycling')
   })
 })
