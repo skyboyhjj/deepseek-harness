@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-octop-bridge",
-  "description": "Map canonical messages into Octop memory MCP tool inputs (search/get/save/capture) and back; the MCP client/probe/transport are carried by the Cordis mcp-client plugin",
+  "description": "Bridge to Octop memory: canonical-to-tool mapping plus a runtime client (capture/recall/retry/idempotency); the MCP client/probe/transport are carried by the Cordis mcp-client plugin",
   "version": "0.2.3-alpha.4",
   "publishConfig": {
     "access": "public"
@@ -11,10 +11,11 @@
     "directory": "packages/experimental/octop-bridge"
   },
   "type": "module",
-  "main": "src/octop-map.ts",
-  "types": "src/octop-map.ts",
+  "main": "src/octop-client.ts",
+  "types": "src/octop-client.ts",
   "exports": {
-    ".": "./src/octop-map.ts",
+    ".": "./src/octop-client.ts",
+    "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
   "files": [
@@ -23,5 +24,8 @@
   "scripts": {
     "bundle": "tsdown"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.19.43"
+  }
 }

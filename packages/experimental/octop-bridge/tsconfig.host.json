@@ -6,7 +6,11 @@
     "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
   },
   "files": [
-    "src/octop-map.ts"
+    "src/octop-map.ts",
+    "src/octop-client.ts",
+    "src/octop-idempotency.ts",
+    "src/octop-log.ts",
+    "src/octop-retry.ts"
   ],
   "references": []
 }
