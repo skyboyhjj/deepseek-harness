@@ -9,11 +9,13 @@
     "src/types.ts",
     "src/bridge.ts",
     "src/normalize-conversation.ts",
+    "src/config.ts",
     "src/schema.ts",
     "src/trust.ts",
     "src/project.ts",
     "src/snapshot-store.ts",
     "src/tombstone.ts",
+    "src/gc.ts",
     "src/import-conversation.ts",
     "src/doctor.ts",
     "src/index.ts"

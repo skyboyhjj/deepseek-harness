@@ -10,7 +10,7 @@ import type { ConvertedConversation, CanonicalMessage } from '@deepseek-ai/dsh-d
 import { openMemDb } from '@deepseek-ai/dsh-superagent/src/memory.ts'
 import type { MemDb } from '@deepseek-ai/dsh-superagent/src/memory.ts'
 import { ensureErasureTable, erasePii } from '@deepseek-ai/dsh-superagent/src/erasure.ts'
-import { importConversation, mapImportTrust, registerBridgeErasureHook, tombstoneSession } from '../src/index.ts'
+import { importConversation, mapImportTrust, registerBridgeErasureHook, enterRecycleBin } from '../src/index.ts'
 
 const BASE = Date.UTC(2026, 10, 11, 2, 0, 0)
 
@@ -90,11 +90,11 @@ it('treeComplete=false 落盘快照（降级单链标记）', async () => {
   expect(snap.tree_complete).toBe(0)
 })
 
-it('tombstoneSession 留真相日志 + 删派生投影 + 盖墓碑（G4 v1.4）', async () => {
+it('enterRecycleBin 留真相日志 + 删派生投影 + 盖墓碑（G4 v1.4）', async () => {
   const d = await boot()
   importConversation(d, conversation([msg('1', { role: 'USER', text: 'question' })]), 'untrusted-import')
 
-  tombstoneSession(d, 'deepseek-v3', 'session-1')
+  enterRecycleBin(d, 'deepseek-v3', 'session-1')
 
   // 真相日志物理保留（G4 字面：留快照 + 留 id_map）。
   expect(d.prepare('SELECT COUNT(*) AS c FROM conv_snapshot WHERE session_id=?').get('session-1')).toEqual({ c: 1 })
@@ -110,7 +110,7 @@ it('tombstoneSession 留真相日志 + 删派生投影 + 盖墓碑（G4 v1.4）'
 it('墓碑后重导入被 skip + journal（G4 防复活）', async () => {
   const d = await boot()
   importConversation(d, conversation([msg('1', { role: 'USER', text: 'question' })]), 'untrusted-import')
-  tombstoneSession(d, 'deepseek-v3', 'session-1')
+  enterRecycleBin(d, 'deepseek-v3', 'session-1')
 
   // 重导入同会话：墓碑命中 → skip，不重新投影。
   const result = importConversation(d, conversation([msg('1', { role: 'USER', text: 'question' })]), 'untrusted-import')
@@ -120,7 +120,7 @@ it('墓碑后重导入被 skip + journal（G4 防复活）', async () => {
   expect(d.prepare("SELECT COUNT(*) AS c FROM mem_raw WHERE origin='derived' AND ticket_id=?").get('session-1')).toEqual({ c: 0 })
   const journal = d.prepare("SELECT * FROM mem_journal WHERE detail LIKE 'skip-tombstoned:%'").all() as Array<Record<string, unknown>>
   expect(journal).toHaveLength(1)
-  expect(journal[0]).toMatchObject({ superseded_id: 'deepseek-v3:session-1', detail: 'skip-tombstoned:0' })
+  expect(journal[0]).toMatchObject({ superseded_id: 'deepseek-v3:session-1', detail: 'skip-tombstoned:recycling' })
 })
 
 it('合规擦除级联：erasePii 后桥钩子清 conv 快照 + 写合规墓碑', async () => {

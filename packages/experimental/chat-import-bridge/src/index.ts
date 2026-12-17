@@ -11,11 +11,15 @@ export { mapImportTrust } from './trust.ts'
 export type { DerivedTrust } from './trust.ts'
 export { projectConversationToMemRaw } from './project.ts'
 export { writeConversationSnapshot } from './snapshot-store.ts'
-export { tombstoneSession, registerBridgeErasureHook } from './tombstone.ts'
+export { enterRecycleBin, undelete, purge, stateOf, registerBridgeErasureHook, UndeleteRejected } from './tombstone.ts'
+export type { TombstoneState, PurgeReason } from './tombstone.ts'
+export { gcSweepExpired, lazySweepOnce } from './gc.ts'
+export { RECYCLE_BIN_DEFAULTS, resolveRecycleBinConfig } from './config.ts'
+export type { RecycleBinConfig } from './config.ts'
 export { importConversation } from './import-conversation.ts'
 export type { ImportConversationResult } from './import-conversation.ts'
-export { doctorCheck, formatDoctorReport } from './doctor.ts'
-export type { DoctorCheck, DoctorReport } from './doctor.ts'
+export { doctorCheck, formatDoctorReport, doctorRecycleBin } from './doctor.ts'
+export type { DoctorCheck, DoctorReport, RecycleBinDoctorReport } from './doctor.ts'
 export type {
   BridgeConversationMessage,
   BridgeConversationPayload,
