@@ -150,15 +150,9 @@ export function doctorRecycleBin(db: MemDb): RecycleBinDoctorReport {
   ).get(new Date(now).toISOString()) as { c: number }
   const lastPurge = db.prepare('SELECT MAX(purged_at) AS m FROM bridge_purge_audit').get() as { m: string | null }
 
-  let oldestDays: number | null = null
-  if (recycling.oldest !== null) {
-    const oldestMs = Date.parse(recycling.oldest)
-    oldestDays = Number.isFinite(oldestMs) ? Math.floor((now - oldestMs) / 86_400_000) : null
-  }
-
   return {
     recyclingCount: recycling.c,
-    oldestRecyclingDays: oldestDays,
+    oldestRecyclingDays: recycling.oldest === null ? null : Math.floor((now - Date.parse(recycling.oldest)) / 86_400_000),
     expiredCount: expired.c,
     lastPurgeAt: lastPurge.m,
   }

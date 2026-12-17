@@ -8,10 +8,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openMemDb, type MemDb } from '@deepseek-ai/dsh-superagent/src/memory.ts'
 import { ensureErasureTable, erasePii } from '@deepseek-ai/dsh-superagent/src/erasure.ts'
 import {
+  doctorRecycleBin,
   ensureBridgeSchema,
   enterRecycleBin,
   gcSweepExpired,
   importConversation,
+  lazySweepOnce,
   purge,
   registerBridgeErasureHook,
   stateOf,
@@ -195,5 +197,69 @@ describe('schema 迁移（旧墓碑回填）', () => {
     expect(db.prepare('SELECT COUNT(*) AS c FROM bridge_purge_audit').get()).toEqual({ c: 0 })
     // 迁移后旧轻量墓碑（compliance=0, purged_at=NULL）落在回收箱态，不误判活跃（不复活）。
     expect(stateOf(db, 'deepseek-v3', 'sess-old')).toBe('recycling')
+  })
+})
+
+describe('补充覆盖（护栏分支）', () => {
+  it('gcSweepExpired gcEnabled=false 直接返回 0', () => {
+    const d = boot()
+    importConversation(d, makeCanonicalV3('sess-gc0'), 'untrusted-import')
+    enterRecycleBin(d, 'deepseek-v3', 'sess-gc0')
+    expire(d, 'deepseek-v3', 'sess-gc0')
+    expect(gcSweepExpired(d, { gcEnabled: false })).toBe(0)
+    expect(stateOf(d, 'deepseek-v3', 'sess-gc0')).toBe('recycling')
+  })
+
+  it('lazySweepOnce 每 db 至多一次 + 配置门', () => {
+    const d = boot()
+    importConversation(d, makeCanonicalV3('sess-lz'), 'untrusted-import')
+    enterRecycleBin(d, 'deepseek-v3', 'sess-lz')
+    expire(d, 'deepseek-v3', 'sess-lz')
+    expect(lazySweepOnce(d)).toBe(1) // 首次：扫掉过期
+    expect(lazySweepOnce(d)).toBe(0) // 再次：swept.has → 0
+    expect(lazySweepOnce(d, { lazySweepOnStart: false })).toBe(0) // !lazySweepOnStart
+    expect(lazySweepOnce(d, { gcEnabled: false })).toBe(0) // !gcEnabled
+  })
+
+  it('undelete 非 recycling 态抛 UndeleteRejected', () => {
+    const d = boot()
+    importConversation(d, makeCanonicalV3('sess-up'), 'untrusted-import')
+    enterRecycleBin(d, 'deepseek-v3', 'sess-up')
+    purge(d, 'deepseek-v3', 'sess-up', 'manual')
+    expect(() => undelete(d, 'deepseek-v3', 'sess-up')).toThrow('undelete-rejected:purged')
+
+    importConversation(d, makeCanonicalV3('sess-uc'), 'untrusted-import')
+    registerBridgeErasureHook()
+    ensureErasureTable(d)
+    erasePii(d, { ticketId: 't', targetTicket: 'sess-uc', legalBasis: 'l', approverA: 'a', approverB: 'b' }, () => true)
+    expect(() => undelete(d, 'deepseek-v3', 'sess-uc')).toThrow('undelete-rejected:compliance-erased')
+  })
+
+  it('undelete 快照已丢失：静默不重投影（防御分支）', () => {
+    const d = boot()
+    importConversation(d, makeCanonicalV3('sess-nosnap'), 'untrusted-import')
+    enterRecycleBin(d, 'deepseek-v3', 'sess-nosnap')
+    d.prepare('DELETE FROM conv_message WHERE session_id=?').run('sess-nosnap')
+    d.prepare('DELETE FROM conv_snapshot WHERE session_id=?').run('sess-nosnap')
+    undelete(d, 'deepseek-v3', 'sess-nosnap')
+    expect(stateOf(d, 'deepseek-v3', 'sess-nosnap')).toBe('active')
+    expect(d.prepare("SELECT COUNT(*) AS c FROM mem_raw WHERE origin='derived' AND ticket_id=?").get('sess-nosnap')).toEqual({ c: 0 })
+  })
+
+  it('doctorRecycleBin 空库与有回收箱会话', () => {
+    const d = boot()
+    expect(doctorRecycleBin(d)).toMatchObject({ recyclingCount: 0, oldestRecyclingDays: null, expiredCount: 0, lastPurgeAt: null })
+
+    importConversation(d, makeCanonicalV3('sess-d1'), 'untrusted-import')
+    enterRecycleBin(d, 'deepseek-v3', 'sess-d1')
+    expire(d, 'deepseek-v3', 'sess-d1')
+    importConversation(d, makeCanonicalV3('sess-d2'), 'untrusted-import')
+    enterRecycleBin(d, 'deepseek-v3', 'sess-d2')
+
+    const report = doctorRecycleBin(d)
+    expect(report.recyclingCount).toBe(2)
+    expect(report.oldestRecyclingDays).not.toBeNull()
+    expect(report.expiredCount).toBe(1)
+    expect(report.lastPurgeAt).toBeNull()
   })
 })
