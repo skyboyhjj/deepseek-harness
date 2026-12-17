@@ -16,6 +16,7 @@
 | `统一数据可迁移层v1.3规范.md` | **怎么安全进+出**（可迁移层机制） | v1.3：+§11 墓碑/擦除可迁移表示（真相vs投影 append-only 二分、墓碑进包防伪造、删除与导入正交、.hmpkg 互认指针） |
 | `桥MVP工作总结与经验沉淀.md` | 主线经验沉淀 | 桥 MVP 阶段总结 |
 | `扩源首源Claude工作总结与经验沉淀.md` | 扩源经验沉淀 + 可复用范式 | #19 首源 Claude：归一化器分离、冻结面三层、三源校准、ChatGPT 扩源 checklist |
+| `MCP_Octop集成_经验总结.md` | 外部集成经验沉淀 + 施工 checklist | #20+#21 MCP/Octop：7 铁律（别信命名拿真数据验、强断言、纯副作用切开、端口适配、实连探测）+ 接外部 MCP/API 6 阶段 checklist |
 
 ## 二、任务书（02_任务书/）
 
@@ -30,7 +31,6 @@
 | `Claude导出包结构_网络核实报告.md` | #19 配套：三源交叉验证（真包+GitHub schema+官方API），text≠正文/导出态≠API态/6种content块（已合 `9479de1feb`） |
 | `TASK_MCP_Octop集成_桥接共享记忆_给TRAE.md` | #20+#21 对外集成：MCP/Octop 桥接共享记忆；§3 实连探明协议代 legacy 2025-06-18、SDK 2.2.0 兼容、13 工具契约；§5 双层（映射层 PR #20 + 运行时层 PR #21）（已合 `9f0d613fec`） |
 | `SuperAgent 与 Octop 通过 MCP 集成.md` | #20 配套一手资料：Octop Memory 独立 MCP server、token/scope 三档、工具契约、Phase 0~4 路线 |
-| `MCP_Octop集成_经验总结.md` | #20+#21 经验沉淀：7 铁律 + 外部 MCP/API 施工 checklist |
 | `真连验收报告.md` | #21 配套：真 serve 8 门全绿 + 抓 bug A/B（recall 解析 structuredContent.hits、命中字段 snippet）实证 |
 | `real-connecte2e.ts` / `deep-checke2e.ts` | #21 配套：真连验收可复跑 e2e 脚手架（mock ToolInvoker→真 serve） |
 
