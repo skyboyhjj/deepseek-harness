@@ -90,19 +90,40 @@ it('treeComplete=false 落盘快照（降级单链标记）', async () => {
   expect(snap.tree_complete).toBe(0)
 })
 
-it('tombstoneSession 删快照 + 派生投影 + id_map 去重键（G4）', async () => {
+it('tombstoneSession 留真相日志 + 删派生投影 + 盖墓碑（G4 v1.4）', async () => {
   const d = await boot()
   importConversation(d, conversation([msg('1', { role: 'USER', text: 'question' })]), 'untrusted-import')
 
   tombstoneSession(d, 'deepseek-v3', 'session-1')
 
-  expect(d.prepare('SELECT * FROM conv_snapshot WHERE session_id=?').all('session-1')).toEqual([])
-  expect(d.prepare('SELECT * FROM conv_message WHERE session_id=?').all('session-1')).toEqual([])
+  // 真相日志物理保留（G4 字面：留快照 + 留 id_map）。
+  expect(d.prepare('SELECT COUNT(*) AS c FROM conv_snapshot WHERE session_id=?').get('session-1')).toEqual({ c: 1 })
+  expect(d.prepare('SELECT COUNT(*) AS c FROM conv_message WHERE session_id=?').get('session-1')).toEqual({ c: 1 })
+  expect(d.prepare("SELECT COUNT(*) AS c FROM id_map WHERE source=? AND foreign_id LIKE ?").get('deepseek-v3', 'session-1:%')).toEqual({ c: 1 })
+  // 派生投影跟随失效。
   expect(d.prepare("SELECT * FROM mem_raw WHERE origin='derived' AND ticket_id=?").all('session-1')).toEqual([])
-  expect(d.prepare("SELECT * FROM id_map WHERE source=? AND foreign_id LIKE ?").all('deepseek-v3', 'session-1:%')).toEqual([])
+  // 墓碑标记留痕（轻量，compliance=0）。
+  const tomb = d.prepare('SELECT * FROM bridge_tombstone WHERE source=? AND session_id=?').get('deepseek-v3', 'session-1') as Record<string, unknown>
+  expect(tomb).toMatchObject({ reason: 'user-delete', compliance: 0 })
 })
 
-it('合规擦除级联：erasePii 后桥钩子清 conv 快照', async () => {
+it('墓碑后重导入被 skip + journal（G4 防复活）', async () => {
+  const d = await boot()
+  importConversation(d, conversation([msg('1', { role: 'USER', text: 'question' })]), 'untrusted-import')
+  tombstoneSession(d, 'deepseek-v3', 'session-1')
+
+  // 重导入同会话：墓碑命中 → skip，不重新投影。
+  const result = importConversation(d, conversation([msg('1', { role: 'USER', text: 'question' })]), 'untrusted-import')
+  expect(result).toEqual({ sessionId: 'session-1', projected: 0, skipped: true })
+
+  // 派生投影保持 0（未复活）；journal 留痕。
+  expect(d.prepare("SELECT COUNT(*) AS c FROM mem_raw WHERE origin='derived' AND ticket_id=?").get('session-1')).toEqual({ c: 0 })
+  const journal = d.prepare("SELECT * FROM mem_journal WHERE detail LIKE 'skip-tombstoned:%'").all() as Array<Record<string, unknown>>
+  expect(journal).toHaveLength(1)
+  expect(journal[0]).toMatchObject({ superseded_id: 'deepseek-v3:session-1', detail: 'skip-tombstoned:0' })
+})
+
+it('合规擦除级联：erasePii 后桥钩子清 conv 快照 + 写合规墓碑', async () => {
   const d = await boot()
   importConversation(d, conversation([msg('1', { role: 'USER', text: 'question' })]), 'untrusted-import')
   registerBridgeErasureHook()
@@ -120,4 +141,7 @@ it('合规擦除级联：erasePii 后桥钩子清 conv 快照', async () => {
   // erasePii 物理删 mem_raw；桥钩子级联删 conv 快照。
   expect(d.prepare('SELECT * FROM conv_snapshot WHERE session_id=?').all('session-1')).toEqual([])
   expect(d.prepare('SELECT * FROM conv_message WHERE session_id=?').all('session-1')).toEqual([])
+  // 合规墓碑（compliance=1）防合规内容经重导复活。
+  const tomb = d.prepare('SELECT * FROM bridge_tombstone WHERE session_id=?').get('session-1') as Record<string, unknown>
+  expect(tomb).toMatchObject({ source: 'deepseek-v3', reason: 'compliance-erase', compliance: 1 })
 })
