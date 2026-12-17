@@ -40,6 +40,9 @@ jobs:
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
 
+      - name: verify 报告判据单测（坑24 加固）
+        run: node --test packages/experimental/superagent/tests/redteam/scripts/verify-report.test.mjs
+
       - name: stub — 套件自检（只对 stubKnownGaps 绿，表外失败红）
         env:
           REDTEAM_SUT: stub
