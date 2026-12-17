@@ -3,8 +3,8 @@
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 
-/** 导出源标识。当前为 DeepSeek 的两代导出；接第三源时新增成员。 */
-export type ImportSource = 'deepseek-v3' | 'deepseek-legacy'
+/** 导出源标识。当前为 DeepSeek 的两代导出与 Claude 官方导出。 */
+export type ImportSource = 'deepseek-v3' | 'deepseek-legacy' | 'claude'
 
 /** 一条导出消息的片段外观：正文类型与未校验的 `content`。 */
 interface FragmentContent {
@@ -130,8 +130,8 @@ export interface ConvertResult {
 
 /** 一种可识别的导出归档格式。 */
 export interface ArchiveConverter {
-  /** 格式标识，用于日志与 result 溯源；接第三源时与 `ImportSource` 一同放宽。 */
-  readonly kind: 'v3' | 'legacy'
+  /** 格式标识，用于日志与 result 溯源。 */
+  readonly kind: 'v3' | 'legacy' | 'claude'
   /** 该 converter 是否匹配这份归档（读 ZIP 目录，不全量解压）。 */
   detect(bytes: Uint8Array): boolean
   /** 把归档转换为若干会话的种子日志（不含写入）。 */
