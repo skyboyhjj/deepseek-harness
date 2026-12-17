@@ -25,12 +25,12 @@ claude-map.ts         ← 角色映射(human→USER)、零UUID根哨兵→null
 claude-schema.ts      ← Claude 导出类型 + 窄校验（content 块判别联合）
 converter.ts          ← 【计划内放宽】ImportSource/kind +'claude'（shape 零改动）
 index.ts              ← converters 数组注册
-tests/claude-converter.host.spec.ts ← 26 用例
+tests/claude-converter.host.spec.ts ← 26 个测试用例（G6 行为门 15 条含其中）
 ```
 
 ### 验收实测
 
-- vitest：router + bridge **80/80**（claude 26 用例，G6 第 4/13/14/15 条）
+- vitest：router + bridge **80/80**（claude 26 个测试用例，覆盖 G6 行为门 15 条）
 - 覆盖率：`claude-converter.ts`/`claude-schema.ts`/`claude-map.ts` 语句/分支/函数/行 **全 100%**
 - `tsc -p tsconfig.host.json` 绿；`build:check` 2/0；oxlint 0 warning 0 error
 - 真包 `conversations-000.zip`（1 会话 61 消息）实测：seq 0 连续、29 个 tool/result 全指回 call、step 成对
@@ -69,6 +69,8 @@ tests/claude-converter.host.spec.ts ← 26 用例
 3. **官方 API 文档** —— 坐实"导出态 vs API 态"的差异（Claude 的 tool_result 位置就不同）。
 
 **教训：真包只能证明"这种形态存在"，官方 schema 才能证明"还有别的形态"（如 string 态、6 种 content 块）。** 单靠真包会漏掉未触发的分支。
+
+**第四参照：仓内同族 converter。** 结构相近的已有源（如 ChatGPT 的 `mapping` 树对 legacy-converter）先读它再开写——父链解析/树遍历/叶挑选大概率能复用，比从零看官方文档省。Claude 当初对照 v3 是同一招。
 
 ### 范式 3：冻结面分三层（shape vs 事件类型 vs 预留扩展点）
 
@@ -109,7 +111,7 @@ tests/claude-converter.host.spec.ts ← 26 用例
 2. **判明格式**：ChatGPT 导出是 `mapping` 消息树（类似 DeepSeek legacy，非 Claude 的扁平 list）——**先确认，别套 Claude 的扁平假设**。
 3. **走 ArchiveConverter**：落点 router 包内平级，新增 `chatgpt-converter.ts` + 对应 schema/map。
 4. **冻结面分层**：`ImportSource`/`kind` 加 `'chatgpt'`（预留扩展点）；正文来源、工具调用、角色、根节点、时间戳逐项真包核验。
-5. **能力声明如实记不保项**：ChatGPT 的 citations/附件/分支选择等，能保的保、不能保的写明。
+5. **能力声明如实记不保项**：ChatGPT 的 citations/附件/分支选择等，能保的保、不能保的写明。不保项里若混 PII（账号信息、分享链接里的用户标识等），同样走三重隔离——不只丢弃，detect 层也要挡住。
 6. **G6 行为门 + per-file 100%**：复用 15 条模板，按 ChatGPT 差异增删。
 7. **四层归档**：代码 PR → 任务书 v 版本 → 核实报告 → 快照 README 索引。
 
@@ -127,4 +129,4 @@ tests/claude-converter.host.spec.ts ← 26 用例
 
 ## 六、一句话总纲
 
-> **扩源 = 只加 converter、桥零改动、shape 冻结；语义基准三源校准、正文别信字段名、冻结面先分层再动手；每个决策留痕、每个"看起来像"的字段拿真数据验。** 质量不在"第二源跑通了"，而在"范式可复制、ChatGPT 接进来不用重想一遍"。
+> **扩源 = 只加 converter、桥零改动、shape 冻结；语义基准三源校准、正文别信字段名、冻结面先分层再动手；每个决策留痕、每个"看起来像"的字段拿真数据验。** 质量不在"第二源跑通了"，而在"范式可复制、ChatGPT 接进来不用重想一遍"（判据：新增 converter 时不动桥/canonical/迁移任一层）。
