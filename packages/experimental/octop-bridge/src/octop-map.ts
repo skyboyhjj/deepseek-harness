@@ -139,6 +139,10 @@ export interface RecallHit {
    * 桥不当 number 直接用，消费方需判空。
    */
   score: number | null
+  /** 命中角色提示（serve role_hint），缺失省略 */
+  roleHint?: string
+  /** 命中发生时间（serve occurred_at），缺失省略 */
+  occurredAt?: string
 }
 
 /**
@@ -156,12 +160,22 @@ export function mapSearchInput(input: SearchInput): Record<string, unknown> {
 
 /** serve search 返回项 → 桥统一 RecallHit（容错 score:null / 缺字段） */
 export function mapSearchResultItem(raw: Record<string, unknown>): RecallHit {
-  const content = typeof raw.content === 'string' ? raw.content : ''
+  // 真连（1.0.9）：命中项为 snippet（短摘要），content 只在 memory_get 整篇正文里
+  const content = typeof raw.snippet === 'string'
+    ? raw.snippet
+    : typeof raw.content === 'string' ? raw.content : ''
   const path = typeof raw.path === 'string' ? raw.path : undefined
   const scoreRaw = raw.score
   const score = typeof scoreRaw === 'number' ? scoreRaw : null
-  // exactOptionalPropertyTypes：可选 path 缺字段时省略，不显式赋 undefined。
-  return { content, score, ...(path === undefined ? {} : { path }) }
+  const roleHint = typeof raw.role_hint === 'string' ? raw.role_hint : undefined
+  const occurredAt = typeof raw.occurred_at === 'string' ? raw.occurred_at : undefined
+  return {
+    content,
+    score,
+    ...(path === undefined ? {} : { path }),
+    ...(roleHint === undefined ? {} : { roleHint }),
+    ...(occurredAt === undefined ? {} : { occurredAt }),
+  }
 }
 
 

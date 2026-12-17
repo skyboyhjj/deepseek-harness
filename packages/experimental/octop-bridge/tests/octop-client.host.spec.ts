@@ -305,3 +305,77 @@ describe('G6 凭证/内容不进日志（§4）', () => {
     expect(joined).toMatch(/capture/)
   })
 })
+
+describe('G6 召回门（真连形状·强断言）', () => {
+  const realSearchResponse = {
+    content: [{ type: 'text', text: JSON.stringify([
+      { path: 'raw/2026-12-17/evt_x.md', snippet: '真实命中摘要', score: null, layer: 'raw', role_hint: 'user', occurred_at: '2026-12-17T00:00:00Z' },
+    ]) }],
+    structuredContent: { hits: [
+      { path: 'raw/2026-12-17/evt_x.md', snippet: '真实命中摘要', score: null, layer: 'raw', role_hint: 'user', occurred_at: '2026-12-17T00:00:00Z' },
+    ] },
+  }
+
+  it('bug A: structuredContent.hits 能解析出命中（非 []）', async () => {
+    const calls: string[] = []
+    const invoker: ToolInvoker = async (name) => {
+      calls.push(name)
+      return realSearchResponse
+    }
+    const hits = await new OctopBridgeClient(invoker).recall({ query: 'q' })
+    expect(calls[0]).toBe(toolName(TOOL_WHITELIST.search))
+    expect(Array.isArray(hits)).toBe(true)
+    expect(hits.length).toBeGreaterThan(0)
+    expect(hits[0]!.path).toBe('raw/2026-12-17/evt_x.md')
+  })
+
+  it('bug B: 命中 content 取自 snippet（非空）', async () => {
+    const hits = await new OctopBridgeClient(async () => realSearchResponse).recall({ query: 'q' })
+    expect(hits[0]!.content).toBe('真实命中摘要')
+    expect(hits[0]!.content.length).toBeGreaterThan(0)
+    expect(hits[0]!.score).toBeNull()
+    expect(hits[0]!.roleHint).toBe('user')
+    expect(hits[0]!.occurredAt).toBe('2026-12-17T00:00:00Z')
+  })
+
+  it('兜底：structuredContent 缺失时从 content[].text JSON 解析', async () => {
+    const onlyContent = { content: [{ type: 'text', text: JSON.stringify([{ path: 'p', snippet: 's' }]) }] }
+    const hits = await new OctopBridgeClient(async () => onlyContent).recall({ query: 'q' })
+    expect(hits.length).toBe(1)
+    expect(hits[0]!.content).toBe('s')
+  })
+
+  it('兜底：旧 {results} 与裸数组仍可解析（兼容 mock/旧形状）', async () => {
+    const a = await new OctopBridgeClient(async () => ({ results: [{ path: 'p', content: 'c' }] })).recall({ query: 'q' })
+    const b = await new OctopBridgeClient(async () => ([{ path: 'p', snippet: 's' }])).recall({ query: 'q' })
+    expect(a.length).toBe(1)
+    expect(a[0]!.content).toBe('c')
+    expect(b.length).toBe(1)
+    expect(b[0]!.content).toBe('s')
+  })
+
+  it('兜底：content[].text 是 {hits:[...]} 形状', async () => {
+    const wrapped = { content: [{ type: 'text', text: JSON.stringify({ hits: [{ path: 'p2', snippet: 's2' }] }) }] }
+    const hits = await new OctopBridgeClient(async () => wrapped).recall({ query: 'q' })
+    expect(hits.length).toBe(1)
+    expect(hits[0]!.content).toBe('s2')
+  })
+
+  it('兜底：content[].text 非法 JSON 不崩（跳过）', async () => {
+    const bad = { content: [{ type: 'text', text: 'not-json' }] }
+    const hits = await new OctopBridgeClient(async () => bad).recall({ query: 'q' })
+    expect(hits).toEqual([])
+  })
+
+  it('兜底：content 数组含非对象块/非字符串文本被跳过', async () => {
+    const messy = { content: [null, { type: 'text', text: 42 }, { type: 'text', text: '' }, { type: 'text', text: JSON.stringify([{ path: 'p3', snippet: 's3' }]) }] }
+    const hits = await new OctopBridgeClient(async () => messy).recall({ query: 'q' })
+    expect(hits.length).toBe(1)
+    expect(hits[0]!.content).toBe('s3')
+  })
+
+  it('异常形状不崩：空对象/非对象 → []', async () => {
+    expect(await new OctopBridgeClient(async () => ({})).recall({ query: 'q' })).toEqual([])
+    expect(await new OctopBridgeClient(async () => null).recall({ query: 'q' })).toEqual([])
+  })
+})

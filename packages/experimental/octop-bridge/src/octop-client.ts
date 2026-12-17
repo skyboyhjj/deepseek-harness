@@ -65,10 +65,36 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 召回响应容错提取：数组或 {results:[...]}，过滤非对象项；缺结果为空数组。 */
-function searchResultsOf(res: unknown): readonly Record<string, unknown>[] {
-  if (Array.isArray(res)) return res.filter(isRecord)
-  if (isRecord(res) && Array.isArray(res.results)) return res.results.filter(isRecord)
+function parseJsonSafe(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 真连契约（octop-memory 1.0.9 实测）：search 返回 MCP CallToolResult ——
+ *   structuredContent.hits[]  ← 首选（命中项字段 snippet/path/score/...）
+ *   content[0].text           ← hits 的 JSON 字符串（structuredContent 缺失时兜底）
+ * 兼容旧 mock 形状 {results:[]} 或裸数组。四层兜底，顺序不可颠倒。
+ */
+function searchHitsOf(res: unknown): readonly Record<string, unknown>[] {
+  if (!isRecord(res)) return Array.isArray(res) ? res.filter(isRecord) : []
+  const structured = res.structuredContent
+  if (isRecord(structured) && Array.isArray(structured.hits)) return structured.hits.filter(isRecord)
+  const content = res.content
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (!isRecord(block)) continue
+      const text = block.text
+      if (typeof text !== 'string' || text.length === 0) continue
+      const parsed = parseJsonSafe(text)
+      if (Array.isArray(parsed)) return parsed.filter(isRecord)
+      if (isRecord(parsed) && Array.isArray(parsed.hits)) return parsed.hits.filter(isRecord)
+    }
+  }
+  if (Array.isArray(res.results)) return res.results.filter(isRecord)
   return []
 }
 
@@ -136,7 +162,7 @@ export class OctopBridgeClient {
       this.retryOpts,
       { logger: this.log, label: 'recall' },
     )
-    const hits = searchResultsOf(res).map(item => mapSearchResultItem(item))
+    const hits = searchHitsOf(res).map(item => mapSearchResultItem(item))
     this.log.info?.(`[octop-bridge] recall ok, hits=${hits.length}`)
     return hits
   }
