@@ -11,6 +11,7 @@ import { normalizeConversation } from './normalize-conversation.ts'
 import { ensureBridgeSchema } from './schema.ts'
 import { projectConversationToMemRaw } from './project.ts'
 import { writeConversationSnapshot } from './snapshot-store.ts'
+import { stateOf } from './tombstone.ts'
 import type { ConvertedConversation } from '@deepseek-ai/dsh-deepseek-chat-import-router'
 
 /** 一次会话导入的回执。 */
@@ -37,14 +38,13 @@ export function importConversation(
 ): ImportConversationResult {
   ensureBridgeSchema(db)
 
-  // 重导墓碑检查：命中 → skip + journal（正常路径不抛错，但必须留痕）。
-  const tomb = db.prepare('SELECT compliance FROM bridge_tombstone WHERE source = ? AND session_id = ?')
-    .get(conversation.source, conversation.sessionId) as { compliance: number } | undefined
-  if (tomb !== undefined) {
+  // 重导三态检查（留行派）：在箱/合规擦除 → skip + journal；已清除/活跃 → 放行全新导入。
+  const st = stateOf(db, conversation.source, conversation.sessionId)
+  if (st === 'recycling' || st === 'compliance-erased') {
     appendJournal(db, {
       supersededId: `${conversation.source}:${conversation.sessionId}`,
       reason: 'superseded',
-      detail: `skip-tombstoned:${tomb.compliance}`,
+      detail: `skip-tombstoned:${st}`,
     })
     return { sessionId: conversation.sessionId, projected: 0, skipped: true }
   }

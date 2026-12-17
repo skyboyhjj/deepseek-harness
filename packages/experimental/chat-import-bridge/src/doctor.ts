@@ -126,3 +126,34 @@ export function formatDoctorReport(report: DoctorReport): string {
   }
   return lines.join('\n')
 }
+
+/** 回收箱健康快照（跨会话全局，与单会话 doctorCheck 并列不混）。 */
+export interface RecycleBinDoctorReport {
+  /** 在箱会话数（compliance=0 且 purged_at IS NULL）。 */
+  readonly recyclingCount: number
+  /** 最早入箱距今天数；无在箱会话时为 null。 */
+  readonly oldestRecyclingDays: number | null
+  /** 已过期待清除数。 */
+  readonly expiredCount: number
+  /** 最近清除时间（bridge_purge_audit 最新 purged_at）；从未清除时为 null。 */
+  readonly lastPurgeAt: string | null
+}
+
+/** 回收箱诊断：纯查询、零写入，供运维/健康检查调用。 */
+export function doctorRecycleBin(db: MemDb): RecycleBinDoctorReport {
+  const now = Date.now()
+  const recycling = db.prepare(
+    'SELECT COUNT(*) AS c, MIN(deleted_at) AS oldest FROM bridge_tombstone WHERE compliance = 0 AND purged_at IS NULL',
+  ).get() as { c: number; oldest: string | null }
+  const expired = db.prepare(
+    'SELECT COUNT(*) AS c FROM bridge_tombstone WHERE compliance = 0 AND purged_at IS NULL AND expires_at IS NOT NULL AND expires_at <= ?',
+  ).get(new Date(now).toISOString()) as { c: number }
+  const lastPurge = db.prepare('SELECT MAX(purged_at) AS m FROM bridge_purge_audit').get() as { m: string | null }
+
+  return {
+    recyclingCount: recycling.c,
+    oldestRecyclingDays: recycling.oldest === null ? null : Math.floor((now - Date.parse(recycling.oldest)) / 86_400_000),
+    expiredCount: expired.c,
+    lastPurgeAt: lastPurge.m,
+  }
+}

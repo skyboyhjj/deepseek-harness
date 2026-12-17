@@ -41,7 +41,8 @@ const CONV_MESSAGE_DDL = `
   CREATE INDEX IF NOT EXISTS idx_conv_msg_foreign ON conv_message(source, foreign_id)
 `
 
-/** bridge_tombstone：墓碑标记，PK(source, session_id)；只记已擦身份，不抄正文。 */
+/** bridge_tombstone：删除生命周期四终态的单一权威源（留行派），PK(source, session_id)；
+ * 靠 compliance + purged_at 两列区分回收箱/已清除/合规擦除；只记已擦身份，不抄正文。 */
 const BRIDGE_TOMBSTONE_DDL = `
   CREATE TABLE IF NOT EXISTS bridge_tombstone (
     source      TEXT NOT NULL,
@@ -49,13 +50,44 @@ const BRIDGE_TOMBSTONE_DDL = `
     reason      TEXT NOT NULL,
     compliance  INTEGER NOT NULL DEFAULT 0,
     erased_at   TEXT NOT NULL,
+    deleted_at  TEXT,
+    expires_at  TEXT,
+    purged_at   TEXT,
     PRIMARY KEY (source, session_id)
   )
 `
 
-/** 建桥的快照表 + 墓碑表（幂等）；自编排入口在导入前调用，不挂 import 副作用。 */
+/** bridge_purge_audit：清除审计（只 INSERT 不 UPDATE/DELETE）；与 bridge_tombstone（拦截态）分离，不参与重导拦截。 */
+const BRIDGE_PURGE_AUDIT_DDL = `
+  CREATE TABLE IF NOT EXISTS bridge_purge_audit (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    source     TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    purged_at  TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`
+
+/** 建桥的快照表 + 墓碑表 + 清除审计表（幂等）；自编排入口在导入前调用，不挂 import 副作用。 */
 export function ensureBridgeSchema(db: MemDb): void {
   db.exec(CONV_SNAPSHOT_DDL)
   db.exec(CONV_MESSAGE_DDL)
   db.exec(BRIDGE_TOMBSTONE_DDL)
+  db.exec(BRIDGE_PURGE_AUDIT_DDL)
+  migrateTombstoneColumns(db)
+}
+
+/** 旧库兼容：bridge_tombstone 缺 deleted_at/expires_at/purged_at 时补列，并把旧行的 deleted_at/expires_at 回填为 erased_at。 */
+function migrateTombstoneColumns(db: MemDb): void {
+  const cols = db.pragma('table_info(bridge_tombstone)') as Array<{ name: string }>
+  const names = new Set(cols.map((c) => c.name))
+  let added = false
+  if (!names.has('deleted_at')) { db.exec('ALTER TABLE bridge_tombstone ADD COLUMN deleted_at TEXT'); added = true }
+  if (!names.has('expires_at')) { db.exec('ALTER TABLE bridge_tombstone ADD COLUMN expires_at TEXT'); added = true }
+  if (!names.has('purged_at')) { db.exec('ALTER TABLE bridge_tombstone ADD COLUMN purged_at TEXT'); added = true }
+  if (added) {
+    // 仅补列时回填一次：旧行（无 deleted_at）的 deleted_at/expires_at 取 erased_at；purged_at 留 NULL（视为在箱）。
+    db.prepare('UPDATE bridge_tombstone SET deleted_at = COALESCE(deleted_at, erased_at), expires_at = COALESCE(expires_at, erased_at)').run()
+  }
 }

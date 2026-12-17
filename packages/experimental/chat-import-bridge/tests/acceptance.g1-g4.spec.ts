@@ -18,7 +18,7 @@ import {
   mapImportTrust,
   normalizeConversation,
   registerBridgeErasureHook,
-  tombstoneSession,
+  enterRecycleBin,
 } from '../src/index.ts'
 import { makeCanonicalLegacy, makeCanonicalV3, makeTestDb } from './test-helpers.ts'
 
@@ -173,7 +173,7 @@ describe('G4 墓碑联动', () => {
     importConversation(d, makeCanonicalV3('sess-g4'), 'untrusted-import')
     ensureErasureTable(d)
 
-    tombstoneSession(d, 'deepseek-v3', 'sess-g4')
+    enterRecycleBin(d, 'deepseek-v3', 'sess-g4')
 
     // 真相日志物理保留（G4 字面：留快照 + 留 id_map）。
     expect((d.prepare('SELECT COUNT(*) AS c FROM conv_snapshot WHERE session_id=?').get('sess-g4') as { c: number }).c).toBe(1)
@@ -189,7 +189,7 @@ describe('G4 墓碑联动', () => {
     const d = boot()
     const canonical = makeCanonicalV3('sess-revive')
     importConversation(d, canonical, 'untrusted-import')
-    tombstoneSession(d, 'deepseek-v3', 'sess-revive')
+    enterRecycleBin(d, 'deepseek-v3', 'sess-revive')
 
     // 重导入：墓碑命中 → skip（正常路径不抛错，留 journal）。
     const result = importConversation(d, canonical, 'untrusted-import')
