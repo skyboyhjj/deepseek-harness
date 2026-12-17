@@ -14,6 +14,8 @@ export { writeConversationSnapshot } from './snapshot-store.ts'
 export { tombstoneSession, registerBridgeErasureHook } from './tombstone.ts'
 export { importConversation } from './import-conversation.ts'
 export type { ImportConversationResult } from './import-conversation.ts'
+export { doctorCheck, formatDoctorReport } from './doctor.ts'
+export type { DoctorCheck, DoctorReport } from './doctor.ts'
 export type {
   BridgeConversationMessage,
   BridgeConversationPayload,
