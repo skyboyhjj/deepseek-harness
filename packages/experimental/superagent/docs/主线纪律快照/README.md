@@ -28,8 +28,11 @@
 | `TASK_桥MVP_回收箱生命周期_给TRAE.md` | #18 删除侧：回收箱四终态+TTL清除+三态重导+G5行为门，留行派命门（墓碑不物理删、undelete唯一删行点）（已合 `c8c8870fe4`） |
 | `TASK_扩源_Claude官方导出适配器_给TRAE.md` | #19 扩源首源：Claude官方导出适配器（router包内平级，实现ArchiveConverter）；v3三源校准（已合 `9479de1feb`） |
 | `Claude导出包结构_网络核实报告.md` | #19 配套：三源交叉验证（真包+GitHub schema+官方API），text≠正文/导出态≠API态/6种content块（已合 `9479de1feb`） |
-| `TASK_MCP_Octop集成_桥接共享记忆_给TRAE.md` | #20 对外集成首刀：MCP/Octop 桥接共享记忆；§3 实连探明协议代 legacy 2025-06-18、SDK 2.2.0 兼容、serve 13 工具契约（PR #20 进行中） |
+| `TASK_MCP_Octop集成_桥接共享记忆_给TRAE.md` | #20+#21 对外集成：MCP/Octop 桥接共享记忆；§3 实连探明协议代 legacy 2025-06-18、SDK 2.2.0 兼容、13 工具契约；§5 双层（映射层 PR #20 + 运行时层 PR #21）（已合 `9f0d613fec`） |
 | `SuperAgent 与 Octop 通过 MCP 集成.md` | #20 配套一手资料：Octop Memory 独立 MCP server、token/scope 三档、工具契约、Phase 0~4 路线 |
+| `MCP_Octop集成_经验总结.md` | #20+#21 经验沉淀：7 铁律 + 外部 MCP/API 施工 checklist |
+| `真连验收报告.md` | #21 配套：真 serve 8 门全绿 + 抓 bug A/B（recall 解析 structuredContent.hits、命中字段 snippet）实证 |
+| `real-connecte2e.ts` / `deep-checke2e.ts` | #21 配套：真连验收可复跑 e2e 脚手架（mock ToolInvoker→真 serve） |
 
 ## 三、四份文档的关系（闭环）
 
@@ -54,10 +57,11 @@ SOP v1.1     ──定义──>  怎么核验（三方分离、证据分级、f
 
 - **#18 回收箱实现**（`c8c8870fe4`）：四终态 + TTL清除 + 三态重导 + G5行为门；留行派命门（墓碑行不物理删、undelete唯一删行点）全程焊死；旧墓碑迁移不复活有显式断言钉死。
 - **#19 扩源首源 Claude**（`9479de1feb`）：router包内 claude-converter 与 v3/legacy 平级，实现 ArchiveConverter；ImportSource/kind 计划内放宽（shape零改动）；正文取 content[] text块（text字段是全块拼接陷阱）、tool/call+tool/result事件复用SessionEvent、零UUID根哨兵、PII三重隔离；G6行为门15条。归一化器分离在第二种源验证成立。
+- **#20 MCP/Octop 映射层**（`c80d955ca6`）：octop-map.ts 纯映射 + 白名单 type predicate，G6 映射门 16 条，100% 覆盖。
+- **#21 MCP/Octop 集成刀**（`9f0d613fec`）：octop-client(ToolInvoker 端口)+retry+idempotency+log 运行时接线；真连抓 bug A/B（recall 解析 structuredContent.hits、命中字段 snippet）校准；58/58 绿、100% 覆盖。
 
 **待办（全触发式）**：
 - 扩源（ChatGPT converter）
-- MCP 集成（§15.5，Phase 0~4）→ #20 映射层已开 PR（`feat/mcp-octop-bridge`），集成刀（运行时接线）待开
 - coverage/lint 基干清扫、legacy 完整树、kind 松绑、包名去前缀、sourceVersion 细粒度等挂账
 
 ## 五、无害残留

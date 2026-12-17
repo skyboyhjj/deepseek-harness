@@ -1,8 +1,8 @@
 # TASK #20 — MCP/Octop 集成：桥接共享记忆（给 TRAE）
 
-> 状态：定稿（§3 探测已闭环，§0~§7 全填，可开工）
+> 状态：映射层 #20 已合 + 集成刀 #21 已合（含真连 bug A/B 校准，58/58 绿）；端到端真连基础 8 门绿、atom 链路待 LLM 后端复验
 > 编号：#20（承接 #19 `9479de1feb`；扩展线第二刀 = 对外集成首刀）
-> 分支建议：`feat/mcp-octop-bridge` → base `super-agent`
+> 分支：映射层 `feat/mcp-octop-bridge`（PR #20）；运行时 `feat/octop-bridge-integration`（PR #21）→ base `super-agent`
 > 铁律延续 #18/#19：canonical 内核冻结、冻结面分层、别信命名拿真实数据验、真包没触发≠不会发生
 > **本刀与 #19 本质不同**：#19 纯本地可 100% 覆盖；本刀有网络/外部服务/协议代际漂移/凭证 → 风险面更大，先把"站在哪、连的是什么"探明再写码
 
@@ -79,10 +79,11 @@ git log --oneline upstream/master -50 | grep -iE "mcp|octop|memory"
 | transport / 连接管理 | ✅ | 否 |
 | 协议代 probe（=§3 探测）| ✅ probe.ts | 否，直接用其结果 |
 | OAuth / credentials（mcp-account）| ✅ | 否（本刀静态 token）|
-| 工具注册到 `ctx.tools` | ✅ | 否，直接调 |
-| canonical ↔ memory 映射 | ❌ | **✅ 桥只写这个（octop-map.ts）** |
+| 工具注册到 `ctx.tools` | ✅ | 否，直接调（经 ToolInvoker 端口）|
+| canonical ↔ memory 映射 | ❌ | **✅ 桥写（octop-map.ts，PR #20 已合）** |
+| 上报/召回编排 + 重试 + 幂等 + 日志 | ❌ | **✅ 桥写（集成刀 octop-client/retry/idempotency/log）** |
 
-**要点**：任务书 §3 的"自研 octop-probe.ts"作废——用 mcp-client 的 probe 结果；§2 的 transport/凭证处理也由 mcp-client 承接。桥的净新增 = **cordis.yml 一段配置 + octop-map.ts + G6 用例**。
+**要点**：任务书 §3 的"自研 octop-probe.ts"作废——用 mcp-client 的 probe 结果；§2 的 transport/凭证处理也由 mcp-client 承接。桥的净新增 = **cordis.yml 配置 + 映射层（octop-map.ts，PR #20）+ 运行时接线层（集成刀 4 文件）+ G6 用例（映射 16 + 运行时 13）**。连接生命周期归 mcp-client，桥只做"记忆语义"这层（映射 + 上报/召回编排 + 韧性），且经 `ToolInvoker` 端口与真实 `ctx.tools` 解耦。
 
 > `mcp-account`（OAuth 账户管理，Plugins 页）本刀不走——用静态 Bearer token。无关。
 
@@ -184,59 +185,106 @@ canonical 记忆 ──[octop-map 映射]──> MCP client ──(Bearer token)
 
 ## §5 实现清单（探明后定稿）
 
-**净新增（比预估更薄——client/probe/transport/OAuth 全是 mcp-client 插件的）**：
+**分两层落地**：映射层（纯逻辑，PR #20 已合）＋ 运行时接线层（PR #21 已合，50/50 绿）。
 
-1. **cordis.yml 配 mcp-client 实例**（指向 `http://127.0.0.1:8790/mcp/`，Bearer token 走环境变量）。**实现前先复核** `@modelcontextprotocol/client@2.2.0` 能走 legacy 2025-11-25 握手（§3 结论 2）；若 SDK 默认 modern，固定 `protocolVersion: 2025-11-25`。工具注册名预期 `mcp__octop-memory__memory_search` 等。
-2. **`octop-map.ts`**（唯一真写的桥代码）：
-   - `canonical → memory_save/capture` 入参：canonical message/content → `content`、桥标识 → `source`、会话标识 → `session_id`、幂等键 → 映射进 `session_id`/content（简单态 `{content,source,session_id}`）。
-   - `recall → memory_search/get` 结果：`hits[].path/snippet` → `memory_get` → 文本；映射回桥的召回结构。**注意 search 返回 `score:null`（词法召回无分数）、`path` 形如 `atom/<uuid>.md`**。
-3. **上报路径**：DSH 记忆变更 → octop-map → `ctx.tools['mcp__octop-memory__memory_capture/save']`（经 mcp-client 注册的代理调用）。字节游标仅在上报成功后前进（同 harness 纪律）。
-4. **召回路径**：桥需要记忆时 → `memory_search`（corpus 默认 atom）→ `memory_get` 取全文 → 注入桥上下文。
+### §5.1 映射层（✅ 已合 PR #20 `c80d955ca6`，封版不动）
 
-**禁区**：桥禁 `import` mcp-client 内部符号（§0.5 纪律），只依赖 `ctx.tools` 契约面；不碰 review/codex 10 个工具；canonical 内核不动。
+> **封版口径（#21 校准）**：#20「封版」指**映射层接口形态**（函数名/入参/canonical shape 不变），**不是文件冻结**。解析字段读取口径随真连契约在 #21 校准——`mapSearchResultItem` 读 `snippet` 优先、`content` 兜底，透出 `roleHint`/`occurredAt`（bug B）。把封版理解成"文件不许碰"会逼出在 client 侧做归一化的绕路写法。
+
+
+净新增比预估更薄——client/probe/transport/OAuth 全是 mcp-client 插件的：
+
+1. **cordis.yml 配 mcp-client 实例**（指向 `http://127.0.0.1:8790/mcp/`，Bearer token 走环境变量）。SDK `@modelcontextprotocol/client@2.2.0` 已实连坐实走 legacy 握手（§3 结论 2）。工具注册名 `mcp__octop-memory__memory_search` 等。配置对齐 DSH 真实 `StreamableHttpConfig`（`serverName` + `headers.Authorization`），**非** octop 官方通用格式（后者有 DSH 不存在的 `protocolVersion/session/tools.include/auth.type`）。
+2. **`octop-map.ts`**（映射层唯一真写的桥代码，PR #20 已落 DSH 化版）：
+   - `canonical → memory_save/capture` 入参：canonical message/content → `content`、**消息角色 → `source`（非导入源！）**、会话标识 → `session_id`、幂等键 → 映射进 `session_id`/content（简单态 `{content,source,session_id}`）。
+   - `recall → memory_search/get` 结果：`hits[].path/snippet` → `memory_get` → 文本；映射回桥的召回结构。**search 返回 `score:null`（词法召回无分数）、`path` 形如 `atom/<uuid>.md`**。
+   - `resolveWhitelistedTool` 用 **type predicate** 收窄（非 `string|null`），白名单 6 个写死。
+
+### §5.2 运行时接线层（PR #21 已合，增量 4 源文件 + 1 测试；`octop-map.ts` 复用 §5.1，不覆盖）
+
+> **关键**：脚手架里 `octop-map.ts` 是带分号/旧 `resolveWhitelistedTool` 的原版，**落地时丢弃**，用 PR #20 已落的 DSH 化版。本刀只取新增的 4 源文件 + 1 测试。
+
+| 文件 | 职责 | 设计要点 |
+|---|---|---|
+| `octop-client.ts` | `OctopBridgeClient`（capture/recall/get）＋ **`ToolInvoker` 端口** | 唯一对外依赖面 = `ToolInvoker (registeredName, args)=>Promise<unknown>`；真实 `ctx.tools` 适配由 superagent 集成侧注入，**桥内零 `as unknown`、零 mcp-client import** |
+| `octop-retry.ts` | `retry` + `isTransientError` | 瞬时（ECONNRESET/超时/5xx/429）指数退避+抖动重试；非瞬时（401/403/400/校验/白名单拒绝）快速失败 |
+| `octop-idempotency.ts` | `IdempotencyStore`（sha1，TTL+LRU，纯内存） | **幂等第二层**：仅省网络往返，服务端 capture 幂等兜底；不持久化（避 PII 落盘+存储依赖） |
+| `octop-log.ts` | `BridgeLogger` 端口 + `noopLogger` | 凭证隔离：只打工具名/次数，不打 content/token（同 §4） |
+| `octop-client.host.spec.ts` | 运行时 G6 门 13 条 | 见 §6 |
+
+**端口适配器（本刀核心设计，取代上版被砍的薄封装）**：
+
+```
+    [superagent 集成侧]                    [octop-bridge 桥内]
+  ctx.tools: NamedEntries          │
+  ────────────────────────         │   ToolInvoker 端口（唯一依赖面）
+  const invoker: ToolInvoker       │   (name, args) => Promise<unknown>
+    = async (name,args) =>         ├─▶  OctopBridgeClient
+        ctx.tools[name].execute(…) │        .capture() / .recall() / .get()
+  ────────────────────────         │       （纯逻辑，可 100% 覆盖，零 cast）
+      ↑ 真实类型只在此处可见         │
+```
+
+> 上版薄封装因 `as unknown as ToolsContextLike` 假类型被砍（§5 旧）。本刀不解 cast，而是**用端口把桥与真实 `ctx.tools` shape 彻底隔开**——桥压根看不到需要 cast 的东西。`ctx.tools[name].execute(args, ctx)` 真实签名**待集成点对照 DSH `ToolDefinition` 源码确认**（不臆测）。
+
+**上报/召回路径**（运行时）：
+- 上报：DSH 记忆变更 → `octop-map`（简单态）→ `OctopBridgeClient.capture` →（幂等层去重）→（重试包裹）→ `ToolInvoker(mcp__octop-memory__memory_capture)`。字节游标仅在上报成功后前进。
+- 召回：`OctopBridgeClient.recall` → `memory_search` → `memory_get` 取全文 → `octop-map` 反向映射 → 注入桥上下文。
+
+**禁区（继承）**：桥禁 `import` mcp-client 内部符号（§0.5 纪律），只依赖 `ToolInvoker` 端口；不碰 review/codex 10 工具；canonical 内核不动；桥内零 `as unknown`（`as` 断言一律改类型守卫）。
 
 ---
 
 ## §6 G6 行为门（测意图不测实现，按实连校准）
 
-**本刀（映射层）已落地 —— 16 条测试全绿**：
+> **两组**：映射层门（PR #20 已落地，16 测试全绿）＋ 运行时门（集成刀脚手架已落地，13 测试；本刀 mock 端口，真连 serve 端到端另计）。
 
-1. **白名单拒绝**：非白名单 rawName（review/codex）`resolveWhitelistedTool` 抛错，不注册、不调用。
-2. **capture 简单态**：`{content, source, session_id}`；`source`=消息角色（非导入源系统）；空正文跳过。
-3. **corpus 6 值**：atom/raw/all/memory/wiki/sessions（非文档旧 3 值）。
-4. **score 可 null**：缺字段/非 number 分数容错为 null，不当 number 直接用。
-5. **桥可拆**：octop-map 不 import mcp-client 内部符号（范式 1 判据）。
+### A. 映射层门（✅ PR #20 已绿，纯映射可 100% 覆盖）
 
-**运行时 G6 —— 全部 [→ 集成刀]**（本刀只落映射，不真调 `ctx.tools`；运行时接线后移）：
+1. **capture 简单态**：canonical 消息 → `{content,source=角色,session_id}`，非文档 events 形态；`source` 是消息角色非导入源。
+2. **corpus 6 值**：search corpus 支持 atom/raw/all/memory/wiki/sessions。
+3. **score 可 null**：search 命中 `score:null`（词法召回无分数）容错，不当 number 用。
+4. **白名单拒绝**：`resolveWhitelistedTool` 对 review/codex 非白名单 rawName 抛错/收窄失败（type predicate）。
+5. **桥可拆**（范式 1 判据）：移除 octop-map + cordis.yml 实例后桥其余功能不受影响。
 
-6. **召回 [→ 集成刀]**：喂 query → 经 search→get 拿到文本，path/snippet 正确映射回桥。
-7. **上报 [→ 集成刀]**：canonical 记忆 → capture/save 入参 shape 正确，返回 recorded/accepted。
-8. **幂等 [→ 集成刀]**：同 `src_key` 重报 → `skipped_duplicates` 增、不重复落库；桥层不叠去重。
-9. **协议代 [→ 集成刀]**：连 serve 走 legacy 2025-11-25 握手成功；不发 modern `_meta`/`MCP-Protocol-Version:2026-*`。
-10. **鉴权 [→ 集成刀]**：无 token→401；错误 token→401/403；`X-Octop-Space` 不匹配→403；桥不发 `X-Octop-Agent-Id`。
-11. **凭证不泄露 [→ 集成刀]**：token 不进日志/report/仓；yml 用环境变量引用。
-12. **断连重连 [→ 集成刀]**：serve 重启后桥重连不丢数据；上报游标不前进直到成功。
-13. **dry_run [→ 集成刀]**：capture `dry_run:true` 预检不落库。
+### B. 运行时门（集成刀脚手架已落地，`octop-client.host.spec.ts` 13 条，mock 端口）
 
-> per-file 100% 是门槛非设计；每条形门是意图断言。
+6. **上报 capture**：经白名单注册名 + capture 简单态落库，返回 recorded/accepted。
+7. **召回 recall**：search→get→映射，score:null 容错，path 正确。
+8. **幂等**：同键重报命中桥侧 IdempotencyStore（省网络）；服务端 capture 幂等兜底，不唯一依赖桥层。
+9. **断连重连**：瞬时错误（ECONNRESET/超时/5xx/429）指数退避重试；上报游标不前进直到成功。
+10. **快速失败**：非瞬时错误（401/403/400/校验/白名单拒绝）不重试（重试无意义且放大风险）。
+11. **dry_run**：capture `dry_run:true` 预检不落库。
+12. **凭证不进日志**：logger 只打工具名/次数，断言 content/token 原文不出现（同 §4）。
+13. **scope 最小**：桥不注册/不调用 review/codex 10 工具（端口层白名单 + 桥层 type predicate 双保险）。
+
+> **协议代/鉴权门不在桥**：由 mcp-client 插件承担（§3 已定 legacy 2025-06-18 握手、Bearer 鉴权）；桥只校验白名单与错误分类。**端到端真连验收已完成（2026-12-17）**：真 serve 1.0.9 + 真 token，基础 8 门全绿；**抓到 2 个 mock 未暴露的真实 bug**（recall 响应解析 `results`→实为 `structuredContent.hits`；命中字段 `content`→实为 `snippet`），交 TRAE 统一修正，详见 `e2e/真连验收报告.md`。
+>
+> **per-file 100%** 是门槛非设计；每条形门是意图断言。
 
 ---
 
 ## §7 挂账（本刀不碰，登记备查）
 
-- **集成刀（运行时接线）**：按 DSH 真实 `ctx.tools`（`NamedEntries<ToolDefinition>`）实现上报/召回 + 断连重连 + 幂等 + 运行时 G6 门（§6 第 6~13 条）。本刀只落纯映射，运行时接线后移至此。
-- **上报粒度演进**：逐条 capture 跑一段时间看召回质量，再定要不要整段合并（`mapConversationToCaptureInput`）。
-- **fork 同步 upstream（1193 commit）**：含 mcp-client 0.2.3-alpha.4 → 0.3.0-rc.4 破坏性变更评估，独立大工程。桥基于本地旧版、只依赖契约面，同步时桥应零/极小改动（§0.5 纪律：桥禁 import mcp-client 内部符号）。
-- **反哺 upstream**：MCP 出口稳定 + 协议代探明 + 读写闭环跑通后，评估把 `octop-*.ts` 提 PR 回 DSH 主仓（单列"反哺刀"）。
-- **mcp-client 0.3.0 契约复核**：fork 同步后，复核 `mcp__<server>__<tool>` 命名与 `ctx.tools` 注册形态在 0.3.0 是否不变（桥唯一外部依赖点）。
-- **SDK 大版本升级重验**（低频）：本轮实连已坐实 SDK 2.2.0 发 `2025-06-18`、serve 接受、连接全绿 → "2.2.0 legacy 兼容"挂账**关闭**。仅当 fork 换 SDK 大版本（默认 protocolVersion 变化）时才需重验一次。
-- **serve 协议代升级跟踪**：octop-memory serve 当前 legacy（支持上限 2025-11-25，协商 2025-06-18），未来若升 2026 modern（无握手+server/discover），桥握手逻辑要跟着切。跟踪 serve 版本与 MCP 代际。
-- ✅ **已探明关闭**：原"协议代 / SDK 兼容 / dev token 获取"三项 → §3 实连探明（legacy 握手、协商 2025-06-18、token 走 `octop-memory token create`）；"SDK 2.2.0 legacy 兼容复核"亦由实连坐实关闭。
+### ✅ 已闭环
+
+- **映射层落地**（PR #20 `c80d955ca6`）：`octop-map.ts` 纯映射 + G6 映射门 16 条，100% 覆盖，tsc/oxlint/build:check 全绿。
+- **集成刀（运行时接线层，PR #21 已合 `53effbbc6e`+`d93358e9b3`）**：`octop-client.ts`(ToolInvoker 端口) + `octop-retry.ts` + `octop-idempotency.ts` + `octop-log.ts` + 运行时 G6 13 条，58/58 绿（映射16+集成42）、100% 覆盖、tsc/oxlint 0/0、build:check 2/0。**代码由 TRAE 统一 DSH 化修正**（去 as 断言改类型守卫、去分号、@types/node）；`octop-map.ts` 复用 PR #20 版不覆盖。
+- **协议代 / SDK 兼容 / dev token 获取**：§3 实连探明（legacy 握手、协商 2025-06-18、token 走 `octop-memory token create`）；"SDK 2.2.0 legacy 兼容复核"亦由实连坐实关闭。
+
+### ⏳ 待开（触发式，不阻塞）
+
+- **端到端真连验收**：✅ 已跑（8/8 绿，抓 bug A/B）。bug A/B 已在 #21 内校准（`searchHitsOf` 四层兜底 + `snippet` 映射 + 强断言 `length>0`/content 非空），58/58 绿。⏳ 剩：LLM 后端下 atom 抽取/召回复验（serve 未配 LLM 时 candidate extraction 报 LLMClientError，raw 不被提升为 atom）。
+- **superagent 集成点接线**：`ToolInvoker` 适配（`ctx.tools[name].execute(args,ctx)` 真实签名待对照 DSH `ToolDefinition` 源码确认）+ cordis 实例注入。
+- **上报粒度演进**：逐条 capture 跑一段看召回质量，再定要不要整段合并（`mapConversationToCaptureInput`），不动既有逐条函数。
+- **fork 同步 upstream（1193 commit）**：含 mcp-client 0.2.3-alpha.4 → 0.3.0-rc.4 破坏性变更评估，独立大工程。桥基于本地旧版、只依赖 `ToolInvoker` 契约面，同步时桥应零/极小改动（§0.5 纪律）。
+- **mcp-client 0.3.0 契约复核**：fork 同步后复核 `mcp__<server>__<tool>` 命名与 `ctx.tools` 注册形态在 0.3.0 是否不变（桥唯一外部依赖点）。
+- **反哺 upstream**：MCP 出口稳定 + 端到端跑通后，评估把 `octop-*.ts` 提 PR 回 DSH 主仓（单列"反哺刀"）。
+- **serve 协议代升级跟踪**：serve 当前 legacy（上限 2025-11-25，协商 2025-06-18），未来若升 2026 modern（无握手+server/discover），桥握手逻辑跟着切。
+- **SDK 大版本升级重验**（低频）：仅当 fork 换 SDK 大版本（默认 protocolVersion 变化）才需重验。
 - **.hmpkg 互认**：墓碑跨系统传播（已清除态 purged_at 该不该跨系统、防伪造墓碑）——独立大刀。
-- **review 审核台**：`memory_extract/promote/reject` 三工具，人审动作，桥不冒充审核者。
-- **多 space 路由**：`X-Octop-Space` 多空间路由策略，本刀单 space。
-- **admin API**：space/token 管理，运维动作，不进桥运行时。
+- **review 审核台 / 多 space 路由 / admin API**：review 三工具人审不冒充；`X-Octop-Space` 多空间路由本刀单 space；space/token 管理运维动作不进桥运行时。
 
 ---
 
-（§4 凭证隔离 / §5 实现清单 / §6 G6 行为门 均已按 §3 实连结论回填，见上文）
+（§4 凭证隔离 / §5 实现清单 / §6 G6 行为门 均已按 §3 实连结论 + 集成刀落地回填，见上文）
