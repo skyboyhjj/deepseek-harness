@@ -16,7 +16,7 @@
 | `统一数据可迁移层v1.3规范.md` | **怎么安全进+出**（可迁移层机制） | v1.3：+§11 墓碑/擦除可迁移表示（真相vs投影 append-only 二分、墓碑进包防伪造、删除与导入正交、.hmpkg 互认指针） |
 | `桥MVP工作总结与经验沉淀.md` | 主线经验沉淀 | 桥 MVP 阶段总结 |
 | `扩源首源Claude工作总结与经验沉淀.md` | 扩源经验沉淀 + 可复用范式 | #19 首源 Claude：归一化器分离、冻结面三层、三源校准、ChatGPT 扩源 checklist |
-| `MCP_Octop集成_经验总结.md` | 外部集成经验沉淀 + 施工 checklist | #20+#21 MCP/Octop：7 铁律（别信命名拿真数据验、强断言、纯副作用切开、端口适配、实连探测）+ 接外部 MCP/API 6 阶段 checklist |
+| `MCP_Octop集成_经验总结.md` | 外部集成经验沉淀 + 施工 checklist | #20~#24 MCP/Octop 全线：7 铁律（别信命名拿真数据验、强断言、纯副作用切开、端口适配、实连探测、绿≠对看门）+ 接外部 MCP/API 6 阶段 checklist |
 
 ## 二、任务书（02_任务书/）
 
@@ -30,6 +30,7 @@
 | `TASK_扩源_Claude官方导出适配器_给TRAE.md` | #19 扩源首源：Claude官方导出适配器（router包内平级，实现ArchiveConverter）；v3三源校准（已合 `9479de1feb`） |
 | `Claude导出包结构_网络核实报告.md` | #19 配套：三源交叉验证（真包+GitHub schema+官方API），text≠正文/导出态≠API态/6种content块（已合 `9479de1feb`） |
 | `TASK_MCP_Octop集成_桥接共享记忆_给TRAE.md` | #20+#21 对外集成：MCP/Octop 桥接共享记忆；§3 实连探明协议代 legacy 2025-06-18、SDK 2.2.0 兼容、13 工具契约；§5 双层（映射层 PR #20 + 运行时层 PR #21）（已合 `9f0d613fec`） |
+| `TASK_MCP_Octop集成_桥接共享记忆_终态.md` | #20~#24 全线封版台账 + 沉淀模板：五 PR 全合、#24 转 lib 插曲（build:check≠Pack）、B/C 挂账 |
 | `SuperAgent 与 Octop 通过 MCP 集成.md` | #20 配套一手资料：Octop Memory 独立 MCP server、token/scope 三档、工具契约、Phase 0~4 路线 |
 | `真连验收报告.md` | #21 配套：真 serve 8 门全绿 + 抓 bug A/B（recall 解析 structuredContent.hits、命中字段 snippet）实证 |
 | `real-connecte2e.ts` / `deep-checke2e.ts` | #21 配套：真连验收可复跑 e2e 脚手架（mock ToolInvoker→真 serve） |
@@ -59,6 +60,9 @@ SOP v1.1     ──定义──>  怎么核验（三方分离、证据分级、f
 - **#19 扩源首源 Claude**（`9479de1feb`）：router包内 claude-converter 与 v3/legacy 平级，实现 ArchiveConverter；ImportSource/kind 计划内放宽（shape零改动）；正文取 content[] text块（text字段是全块拼接陷阱）、tool/call+tool/result事件复用SessionEvent、零UUID根哨兵、PII三重隔离；G6行为门15条。归一化器分离在第二种源验证成立。
 - **#20 MCP/Octop 映射层**（`c80d955ca6`）：octop-map.ts 纯映射 + 白名单 type predicate，G6 映射门 16 条，100% 覆盖。
 - **#21 MCP/Octop 集成刀**（`9f0d613fec`）：octop-client(ToolInvoker 端口)+retry+idempotency+log 运行时接线；真连抓 bug A/B（recall 解析 structuredContent.hits、命中字段 snippet）校准；58/58 绿、100% 覆盖。
+- **#24 octop-bridge 转 lib**（`697358dafd`）：补 #20 埋的 Pack 坑（src 直发→lib 模式；build:check≠Pack npm tarballs 两条门）。
+- **#22 wiring 独立包 + 转 lib**（`3ce8d05455`）：createToolInvoker（ToolsService→ToolInvoker 端口适配），依赖单向 wiring→桥+tools+llm，桥包零改动。
+- **#23 superagent 消费样例**（`955d80dadf`+`41a86ce9f0`）：A 档接线样例，白名单 4（read+write 不给 review），tsc 通路验证。
 
 **待办（全触发式）**：
 - 扩源（ChatGPT converter）
