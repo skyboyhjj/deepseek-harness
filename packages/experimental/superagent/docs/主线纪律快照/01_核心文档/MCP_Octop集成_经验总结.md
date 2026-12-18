@@ -120,3 +120,9 @@ bug A/B 逃过 33 条全绿，根因是召回门只写 `Array.isArray`——`[]`
 - capture：简单态 `{content,source,session_id}`，source=角色非来源。
 - recall：`structuredContent.hits[].snippet`，非 `results[].content`。
 - 真连抓 bug A/B：mock 33 绿没拦住 → 强断言补防。
+
+---
+
+## 沉淀
+
+本总结的 7 铁律 + 6 阶段 checklist 已固化成可复用 skill `dsh-external-api-integration`（`.trae/skills/`），接下一个外部 MCP/API 时触发复用；铁律 1 的 5 次「命名 vs 真数据」实证见 `references/naming-vs-reality.md`。
