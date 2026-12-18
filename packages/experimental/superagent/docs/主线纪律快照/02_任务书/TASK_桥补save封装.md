@@ -88,6 +88,8 @@ export interface SaveResult {
 
 ## §4 验收
 
+> **验证状态（施工核正）**：单测 + 类型层已绿（67 passed + tsc 通过）；真连层（C5 回退走 `bridge.save`）**待做**——单测绿只证代码逻辑对，不证 save 对真 serve 落库可召回。
+
 **单测**（mock invoker）：
 - save 调用了正确工具名 `mcp__octop-memory__memory_save`
 - 参数序列化正确（content / kind / source）
