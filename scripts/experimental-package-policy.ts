@@ -58,6 +58,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/llm-mock': '@deepseek-ai/dsh-llm-mock',
   'packages/experimental/superagent': '@deepseek-ai/dsh-superagent',
   'packages/experimental/octop-bridge': '@deepseek-ai/dsh-octop-bridge',
+  'packages/experimental/octop-bridge-wiring': '@deepseek-ai/dsh-octop-bridge-wiring',
 } satisfies Record<`packages/experimental/${string}`, `@deepseek-ai/dsh-${string}`>
 
 /** Legacy npm namespace, allowed only in `LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES`. */
