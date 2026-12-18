@@ -74,21 +74,22 @@ export interface SaveInput {
 }
 
 export interface SaveResult {
-  path?: string;        // 落库路径（以 memory_save 服务端实际响应为准）
-  status?: string;      // 落库状态
+  nodeId?: string;      // 落库节点 id（serve memory_save 真实返回 node_id，非 path）
   // 无 duplicateHint——不做重复提示
 }
 ```
 
 > 施工核正：初版 `source?`（可选）、`kind`（必填）与真实 serve schema **相反**（`required=[content,source]`，`kind` 可选），已订正为 `source` 必填、`kind` 可选，以真实 schema 为准。
 >
-> `SaveResult` 字段以服务端 `memory_save` 真实响应为准，实现时按实际校准；但**不新增**幂等键与 duplicateHint 字段。
+> 真连核正：`SaveResult` 真实返回 `node_id`（落库节点 id），**非**初版占位的 `path`/`status`，已订正为 `nodeId`。另实测：save 每次落一条新 `node_id`（**不幂等坐实**），但 `memory_search` 对相同 content 去重（只回一条）——不幂等是 save 层语义，search 层去重是另一回事。
+>
+> 不新增幂等键与 duplicateHint 字段。
 
 ---
 
 ## §4 验收
 
-> **验证状态（施工核正）**：单测 + 类型层已绿（67 passed + tsc 通过）；真连层（C5 回退走 `bridge.save`）**待做**——单测绿只证代码逻辑对，不证 save 对真 serve 落库可召回。
+> **验证状态**：单测 + 类型层 + 真连层**全绿**（68 passed + coverage 100% + C5 真连回验四判据通过）。save 封装对真 serve 成立：`bridge.save` 返回 nodeId、corpus=atom 可召回、限定保留、不幂等（两次 save 不同 nodeId）。
 
 **单测**（mock invoker）：
 - save 调用了正确工具名 `mcp__octop-memory__memory_save`
@@ -159,5 +160,5 @@ export interface SaveResult {
 - [x] octop-client.ts 加 save() + 序列化/反序列化
 - [x] 单测（工具名 / 序列化 / 解包 / 错误传播 / 不幂等）
 - [x] capture vs save 选型指引写进 JSDoc（save 方法注释）
-- [ ] e2e：C5 回退走 bridge.save，验通（并进 B 起 serve 时验）
+- [x] e2e：C5 回退走 bridge.save，验通（四判据全绿：nodeId / atom 召回 / 限定保留 / 不幂等）
 - [x] PR（#26 已合入 super-agent `c857c9daa0`，merge commit 不 squash）

@@ -137,10 +137,8 @@ export interface SaveInput {
 
 /** save 返回（以 serve 真实响应为准，宽松解包，缺失字段省略）。 */
 export interface SaveResult {
-  /** 落库路径（形如 atom/<uuid>.md） */
-  path?: string
-  /** 落库状态 */
-  status?: string
+  /** 落库节点 id（serve memory_save 返回 node_id，形如 uuid） */
+  nodeId?: string
 }
 
 /**
@@ -157,16 +155,14 @@ export function mapSaveInput(input: SaveInput): Record<string, unknown> {
 }
 
 /**
- * serve save 返回 → 桥 SaveResult（宽松解包，取 path/status，缺失省略）。
+ * serve save 返回 → 桥 SaveResult（宽松解包，取 node_id，缺失省略）。
  * @param raw - serve 返回的工具结果对象。
  * @returns 桥侧 SaveResult。
  */
 export function mapSaveResult(raw: Record<string, unknown>): SaveResult {
-  const path = typeof raw.path === 'string' ? raw.path : undefined
-  const status = typeof raw.status === 'string' ? raw.status : undefined
+  const nodeId = typeof raw.node_id === 'string' ? raw.node_id : undefined
   return {
-    ...(path === undefined ? {} : { path }),
-    ...(status === undefined ? {} : { status }),
+    ...(nodeId === undefined ? {} : { nodeId }),
   }
 }
 

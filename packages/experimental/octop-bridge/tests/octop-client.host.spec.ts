@@ -64,13 +64,20 @@ describe('G6 取单条（get）', () => {
 
 describe('G6 直存（save）', () => {
   it('save 经 memory_save 调用，入参 {content,source,kind}', async () => {
-    const { invoker, calls } = makeInvoker(async () => ({ path: 'atom/x.md', status: 'saved' }))
+    const { invoker, calls } = makeInvoker(async () => ({ node_id: 'n1' }))
     const client = new OctopBridgeClient(invoker)
     const out = await client.save({ content: '结论', source: 'agent', kind: 'Decision' })
     expect(calls).toHaveLength(1)
     expect(calls[0]!.name).toBe(toolName(TOOL_WHITELIST.save))
     expect(calls[0]!.args).toEqual({ content: '结论', source: 'agent', kind: 'Decision' })
-    expect(out).toEqual({ path: 'atom/x.md', status: 'saved' })
+    expect(out).toEqual({ nodeId: 'n1' })
+  })
+
+  it('save 解包 structuredContent 取 node_id', async () => {
+    const { invoker } = makeInvoker(async () => ({ structuredContent: { node_id: 'n2' } }))
+    const client = new OctopBridgeClient(invoker)
+    const out = await client.save({ content: '结论', source: 'agent', kind: 'Decision' })
+    expect(out).toEqual({ nodeId: 'n2' })
   })
 
   it('save kind 缺省时不传 kind 字段', async () => {

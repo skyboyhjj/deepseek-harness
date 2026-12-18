@@ -86,7 +86,7 @@ MCP / Octop 共享记忆集成线，从「探契约」走到「真连两档闭�
 |---|---|---|---|
 | ① | whitelist 声明式未强制（`createToolInvoker` 不运行时过滤，强制在桥侧 `resolveWhitelistedTool`） | 产品偏好 | 归 B 接 harness 定口径 |
 | ② | C8 scope 隔离是「工具层 isError」非「HTTP 403」 | 契约文档订正 | 判据表已改；桥错误处理归 B |
-| ③ | 桥 save 封装缺口（契约 6 工具，桥只封 capture/recall/get） | 桥 API 与自身契约的能力缺失 | **已合入 PR #26**（代码层闭环；真连层待 C5 回验） |
+| ③ | 桥 save 封装缺口（契约 6 工具，桥只封 capture/recall/get） | 桥 API 与自身契约的能力缺失 | **已合入 PR #26 + C5 真连回验**（代码层 + 真连层全绿闭环） |
 
 **③ 补法要点**（照 capture 同构）：`octop-client.ts` 加 `save()` → `resolveWhitelistedTool(TOOL_WHITELIST.save)` → invoker 完整注册名；whitelist 表登记 `save`；types + 序列化 + barrel 导出 + G6 测试。刀小、纯新增、零破坏。验收 = C5 从「invoker 直调」回退到 `bridge.save`。
 
@@ -149,7 +149,7 @@ MCP / Octop 共享记忆集成线，从「探契约」走到「真连两档闭�
 | 挂账 | 性质 | 粒度 | 去向 |
 |---|---|---|---|
 | **B 接 harness 生产代码** | example 升 dep + harness 入口 + A-full 真 DSH 验 wiring + whitelist 强制口径 | 大刀 | 独立立项 |
-| **桥补 save 封装** | 桥能力缺口修补（#24 同款），纯新增零破坏 | 已合入 PR #26 | 代码层闭环；真连层待 C5 回验（并进 B 起 serve 时验） |
+| **桥补 save 封装** | 桥能力缺口修补（#24 同款），纯新增零破坏 | 已合入 PR #26 + C5 真连回验 | 代码层 + 真连层全绿闭环（四判据通过） |
 | fork 同步 upstream 1193 commit | 低频 | — | 触发再动 |
 | `.hmpkg` 互认 | 低频 | — | 触发再动 |
 | 冲突并列卡消费语义 | 低频（消费方读 atom 需处理并列冲突卡） | — | 触发再动 |

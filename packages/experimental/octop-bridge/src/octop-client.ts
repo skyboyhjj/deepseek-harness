@@ -198,7 +198,8 @@ export class OctopBridgeClient {
     )
     this.log.info?.(`[octop-bridge] save ok, source=${input.source}`)
     if (!isRecord(raw)) return {}
-    return mapSaveResult(raw)
+    const value = isRecord(raw.structuredContent) ? raw.structuredContent : raw
+    return mapSaveResult(value)
   }
 
   /** 当前桥依赖的注册名清单（供自检/健康检查，不含任何凭证）。 */

@@ -114,13 +114,13 @@ describe('G6-8 save 直存映射（memory_save）', () => {
     expect(mapSaveInput({ content: '结论', source: 'agent' }))
       .toEqual({ content: '结论', source: 'agent' })
   })
-  it('mapSaveResult 解包 path/status', () => {
-    expect(mapSaveResult({ path: 'atom/x.md', status: 'saved' }))
-      .toEqual({ path: 'atom/x.md', status: 'saved' })
+  it('mapSaveResult 解包 node_id → nodeId', () => {
+    expect(mapSaveResult({ node_id: 'b2480d79-fcf1-4bb2-af4a-de47bc052096' }))
+      .toEqual({ nodeId: 'b2480d79-fcf1-4bb2-af4a-de47bc052096' })
   })
   it('mapSaveResult 缺失/非字符串字段省略', () => {
     expect(mapSaveResult({})).toEqual({})
-    expect(mapSaveResult({ path: 42, status: null })).toEqual({})
+    expect(mapSaveResult({ node_id: 42 })).toEqual({})
   })
 })
 
