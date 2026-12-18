@@ -196,7 +196,7 @@ export class OctopBridgeClient {
       this.retryOpts,
       { logger: this.log, label: 'save' },
     )
-    this.log.info?.(`[octop-bridge] save ok, kind=${input.kind ?? 'untyped'}`)
+    this.log.info?.(`[octop-bridge] save ok, source=${input.source}`)
     if (!isRecord(raw)) return {}
     return mapSaveResult(raw)
   }
