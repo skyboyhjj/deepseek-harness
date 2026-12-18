@@ -1,6 +1,6 @@
 # MCP/Octop 集成线 · 经验总结与施工 Checklist
 
-> 覆盖：#19 扩源线（converter）+ #20 映射层 + #21 运行时接线层 + #22 wiring + #23 消费样例 + #24 转 lib 修补 + 真连验收
+> 覆盖：#19 扩源线（converter）+ #20 映射层 + #21 运行时接线层 + #22 wiring + #23 消费样例 + #24 转 lib 修补 + #25 C 真连通验收 + 封版收口
 > 一句话总纲：**文档/命名说的，和真数据做的，永远有偏差。** 护城河两条：强断言（让绿代表对）+ 纯副作用切开（让对的部分可 100% 验证）。
 
 ---
@@ -65,6 +65,14 @@ bug A/B 逃过 33 条全绿，根因是召回门只写 `Array.isArray`——`[]`
 - 脚手架 ≠ 可落地：脚手架给"能跑"，落地必须过仓内纪律（as 断言/分号类型等摩擦是必然）。
 - 幂等分层（桥侧省网络 + 服务端兜底）、凭证隔离（token=PII 同级，不入仓/日志/报告）。
 
+### 铁律 8：数字/口径锚 git 事实，不锚「文档互引」
+
+封版台账里的数字（PR 数、分支数、commit 数）不能靠「多处文档互相引用一致」背书——同一个错数字会被复制到多处，「一致」反而掩盖错误（本线「5 个 feature 分支」实为 6 个：4 feat + 1 fix #24 + 1 docs #25）。
+
+- **一致性 ≠ 正确性**：文档互引自证只证明「复制得一致」，不证明「和事实一致」。
+- **锚点 = git 事实**：`git log --oneline --merges --grep="from <author>"` 直接列每个 PR 的源分支；`git branch -a | grep <关键词>` 判「全清」并区分本线/他线残留。
+- **前缀分型计数**：feat / fix / docs 分别数，不拿「feature」一锅烩。
+
 ---
 
 ## 第二部分 · 接外部 MCP/API 施工 Checklist（可套用）
@@ -125,4 +133,4 @@ bug A/B 逃过 33 条全绿，根因是召回门只写 `Array.isArray`——`[]`
 
 ## 沉淀
 
-本总结的 7 铁律 + 6 阶段 checklist 已固化成可复用 skill `dsh-external-api-integration`（`.trae/skills/`），接下一个外部 MCP/API 时触发复用；铁律 1 的 5 次「命名 vs 真数据」实证见 `references/naming-vs-reality.md`。
+本总结的 8 铁律 + 6 阶段 checklist 已固化成可复用 skill `dsh-external-api-integration`（`.trae/skills/`，skill 现含前 7 条）；接下一个外部 MCP/API 时触发复用。铁律 1 的 5 次「命名 vs 真数据」实证见 `references/naming-vs-reality.md`。

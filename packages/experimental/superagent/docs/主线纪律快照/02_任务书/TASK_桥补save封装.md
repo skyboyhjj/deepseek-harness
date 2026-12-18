@@ -1,0 +1,159 @@
+# 任务书 · 桥补 save 封装（memory_save）
+
+> **性质**：桥能力缺口的**修补刀**（同 #24 补 #20 的 Pack 坑）。**非**产品偏好（不像 whitelist 强制归 B）。
+> **刀粒度**：小 PR，纯新增方法，零破坏性，一个内聚 commit。
+> **base**：`super-agent` ｜ **分支**：`fix/octop-bridge-save-method` ｜ **合入**：PR，merge commit 不 squash。
+
+---
+
+## §0 这刀是什么
+
+桥 `OctopBridgeClient` 承诺覆盖 octop-memory 契约的 read+write 工具，但只封了 `capture` / `recall` / `get` 三个，**漏封 `memory_save`**（直落正式记忆，跳提炼链）。
+
+- **capture** = 落 L0 原始证据，等 LLM 提炼后才进正式记忆（异步、有延迟、需 LLM、幂等）。
+- **save** = 直接落 L2 正式记忆（同步、无需 LLM、立刻可召回、不幂等）。
+
+消费方想"这条已是结论、直接进正式记忆"时，现在只能**绕过桥自己调 invoker**（C 档1 C5 就是这么干的：`invoker('mcp__octop-memory__memory_save', ...)`）。本刀把 save 收进桥，让消费方走正规方法 `bridge.save(...)`。
+
+### 边界（明确不做）
+
+| 不做 | 归属 |
+|---|---|
+| propose / candidates 封装 | review 侧低频，且牵连 scope=review 权限模型，不合这刀 |
+| whitelist 运行时强制 | 归 B（产品偏好） |
+| save 错误语义增强（isError → typed error） | 归 B（同 C8 桥错误处理） |
+| 任何去重 / 重复提示逻辑 | 见 §5——save 不幂等、不去重、无 hint |
+
+---
+
+## §1 参照实现（照抄 capture 同构）
+
+`packages/experimental/octop-bridge/src/octop-client.ts` 的 `capture`（约 L140-150）：
+
+```ts
+const registeredName = resolveWhitelistedTool(TOOL_WHITELIST.capture); // → mcp__octop-memory__memory_capture
+() => this.invoker(registeredName, args)
+```
+
+save 照这个形状：
+
+```ts
+async save(input: SaveInput): Promise<SaveResult> {
+  const name = resolveWhitelistedTool(TOOL_WHITELIST.save); // → mcp__octop-memory__memory_save
+  const raw = await this.invoker(name, serializeSaveInput(input));
+  return deserializeSaveResult(raw);   // 纯转发 + 解包
+}
+```
+
+---
+
+## §2 改动清单（一个内聚 PR）
+
+| 文件 | 改动 |
+|---|---|
+| `src/whitelist.ts`（TOOL_WHITELIST 定义处） | 加 `save: 'memory_save'` + `resolveWhitelistedTool` 映射 |
+| `src/types.ts` | 加 `SaveInput` / `SaveResult` / `SaveKind` |
+| `src/octop-client.ts` | 加 `save()` + `serializeSaveInput` / `deserializeSaveResult` |
+| `src/index.ts`（barrel） | 导出新类型 |
+| `test/`（或 G6 行为门） | 加 save 用例 |
+
+---
+
+## §3 接口定义（最终版，已锁定）
+
+```ts
+// types.ts
+export type SaveKind = 'Fact' | 'Preference' | 'Decision' | 'Task';
+
+export interface SaveInput {
+  content: string;      // 已提炼的结论内容
+  kind: SaveKind;       // 原子类型（枚举，非透传 string）
+  source?: string;      // 来源标识（agent/user/...）
+  // 无幂等键——save 不幂等
+}
+
+export interface SaveResult {
+  path?: string;        // 落库路径（以 memory_save 服务端实际响应为准）
+  status?: string;      // 落库状态
+  // 无 duplicateHint——不做重复提示
+}
+```
+
+> `SaveResult` 字段以服务端 `memory_save` 真实响应为准，实现时按实际校准；但**不新增**幂等键与 duplicateHint 字段。
+
+---
+
+## §4 验收
+
+**单测**（mock invoker）：
+- save 调用了正确工具名 `mcp__octop-memory__memory_save`
+- 参数序列化正确（content / kind / source）
+- 结果解包正确
+- 错误传播正确（invoker throw → save throw）
+
+**真连验收**（复用 C 档1 环境）：
+- 把 C5 从"绕桥直调 invoker"回退到 `bridge.save({ content, kind: 'Decision' })`
+- 断言 `corpus=atom` 仍能召回
+- 绿 = save 封装对真服务成立
+- 可在 `e2e/` 加一个 save 用例固化
+
+**门**（沿用本线）：G6 行为门全绿 + build:check + Pack×2 + node 24。Issue lifecycle 为 fork 噪音红，忽略。
+
+---
+
+## §5 已锁定的语义决策（不再讨论）
+
+| 决策 | 最终结论 |
+|---|---|
+| **幂等性** | **不幂等**——桥层不加幂等键，`SaveInput` 无 idempotency 字段，每次调用直落一条 |
+| **重复提示 duplicate_hint** | **不做**——`SaveResult` 无 `duplicateHint` 字段，桥完全不碰重复检测 |
+| **去重责任** | 桥**零去重逻辑**。防重复是调用方的事；要幂等去重走 capture |
+| **SaveKind 形态** | **定义枚举** `SaveKind`（Fact/Preference/Decision/Task），不透传 string |
+| **错误语义** | 本刀**只转发 + 解包**，isError 原样透传，不增强为 typed error（增强归 B） |
+
+---
+
+## §6 capture vs save 选型指引（写进桥文档/注释，治本）
+
+> **会话记录/事件日志/对话历史 → capture**（原始证据、幂等、自动去重）
+> **确认的事实/决策/偏好 → save**（结论直落、不幂等、调用方保证不重传）
+
+| 你要存的 | 用 | 原因 |
+|---|---|---|
+| 会话记录 / 对话历史 | capture | 原始证据，需提炼；幂等，重复导入自动 dedupe |
+| 事件流 / 操作日志 | capture | 同上 |
+| 手工整理的确定事实 / 决策 | save | 已是结论，直落；调用方控制不重复 |
+| 从别处迁来的"已提炼卡片" | save | 别处已提炼过，直接进正式记忆 |
+
+**判断口诀**：这条内容是"发生过的事"（→capture）还是"确认的结论"（→save）？
+
+**关键**：重复导入会话记录请用 **capture**（幂等，C7 已验 dedupe），**不要**用 save。save 不幂等是设计使然，非缺陷。
+
+---
+
+## §7 三条铁律
+
+1. **桥零破坏性**：纯新增 save 方法，不动 capture / recall / get 现有签名。
+2. **刀小内聚**：只补 save，不夹 propose/candidates，不夹 whitelist 强制。
+3. **commit 分层**：类型 + whitelist + 实现 + 测试一个内聚 commit；e2e 用例（C5 回退）可同 commit 或紧接。
+
+---
+
+## §8 挂账关系
+
+- 本刀 = 产品发现③（桥 save 缺口）的闭环。
+- **不解决** ① whitelist 强制（归 B）、② C8 桥错误处理（归 B）。
+- save 走 write scope，②的错误处理若将来做了 save 会受益，但本刀**不依赖**它。
+
+---
+
+## §9 交付清单
+
+- [ ] whitelist 加 save 映射
+- [ ] types.ts 加 SaveInput / SaveResult / SaveKind
+- [ ] octop-client.ts 加 save() + 序列化/反序列化
+- [ ] barrel 导出
+- [ ] 单测（工具名 / 序列化 / 解包 / 错误传播）
+- [ ] e2e：C5 回退走 bridge.save，验通
+- [ ] capture vs save 选型指引写进注释/文档
+- [ ] PR（base super-agent，merge commit 不 squash）
