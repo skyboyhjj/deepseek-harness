@@ -52,22 +52,18 @@ save    → 直接落正式记忆（跳提炼链，kind=Fact/Preference/Decision
 ```json
 {
   "llm": {
-    "provider": "openai-compatible",
-    "base_url": "https://api.deepseek.com",
-    "api_key": "sk-到时填",
-    "light_model": "deepseek-chat",
-    "heavy_model": "deepseek-chat"
+    "base_url": "https://api.deepseek.com/v1",
+    "model": "deepseek-chat"
   },
   "extraction": {
-    "trigger": "idle",
-    "idle_seconds": 300,
-    "auto_promote": true
+    "promote": true
   }
 }
 ```
 
-- `light_model` 抽取候选（轻量便宜）；`heavy_model` 刷实体页（要更强可上 `deepseek-reasoner`）。
-- `auto_promote: true` —— 档2 验整链要开；关了就得人审 promote。
+- `llm.model` 抽取候选 + 刷实体页（`model_heavy` 可选，默认 `model`）。
+- `extraction.promote: true` —— 档2 验整链要开（自动 promote）；关了就得人审。
+- **key 走环境变量 `OCTOPMEMORY_LLM_API_KEY`，不写 config.json**（inline api_key 会泄漏进进程列表；1.0.9 推荐 env）。
 - 配完 `chmod 600 ~/.octop-memory/config.json`。
 
 ---
