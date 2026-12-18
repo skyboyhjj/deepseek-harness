@@ -31,7 +31,7 @@
 | **#25** | `2092b784d4` | C 真连通验收 + 契约订正 | `20c26b2158` 任务书 → `9068c678be` 档1 → `083c9fc86f` 档2 → `df81b7f51c` §3 订正 |
 | **#26** | `c857c9daa0` | **桥补 save 封装** | `b4a3ba9159` save 方法 → `17a7dd7009` 台账标注 → `fad5546ddc` coverage 修（真连订正 `6b68e2036a` 为合后独立 commit） |
 
-**分支清理** —— 6 个 PR 源分支（4 feat + 1 fix + 1 docs）本地 + 远程全清：`feat/mcp-octop-bridge`、`feat/octop-bridge-integration`、`feat/octop-bridge-wiring`、`feat/superagent-octop-wiring-example`、`fix/octop-bridge-lib-entry`、`docs/c-verify-report-and-fix`。`fix/octop-bridge-save-method`（#26）合后同清。`git branch -a | grep octop` 零残留。（仍挂着的 `feat/superagent-ms-mem`、`fix/superagent-route-verdict-allowedscope`、`origin/feat/superagent-l6-crossrepo` 属更早 superagent 主线 #5/#6/#7，非本线。）
+**分支清理** —— 7 个 PR 源分支（4 feat + 2 fix + 1 docs）本地 + 远程全清：`feat/mcp-octop-bridge`、`feat/octop-bridge-integration`、`feat/octop-bridge-wiring`、`feat/superagent-octop-wiring-example`、`fix/octop-bridge-lib-entry`、`fix/octop-bridge-save-method`、`docs/c-verify-report-and-fix`。`git branch -a | grep octop` 零残留。（仍挂着的 `feat/superagent-ms-mem`、`fix/superagent-route-verdict-allowedscope`、`origin/feat/superagent-l6-crossrepo` 属更早 superagent 主线 #5/#6/#7，非本线。）
 
 **收口质量核**：merge commit 不 squash；C 两档全绿；凭证卫生（key 走 env）；经验沉淀成 skill；索引三处口径一致；Unicode 警告 grep 确认中英混排误报。
 
