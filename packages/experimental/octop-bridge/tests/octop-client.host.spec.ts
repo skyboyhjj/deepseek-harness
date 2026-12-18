@@ -62,6 +62,46 @@ describe('G6 取单条（get）', () => {
   })
 })
 
+describe('G6 直存（save）', () => {
+  it('save 经 memory_save 调用，入参 {content,source,kind}', async () => {
+    const { invoker, calls } = makeInvoker(async () => ({ path: 'atom/x.md', status: 'saved' }))
+    const client = new OctopBridgeClient(invoker)
+    const out = await client.save({ content: '结论', source: 'agent', kind: 'Decision' })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.name).toBe(toolName(TOOL_WHITELIST.save))
+    expect(calls[0]!.args).toEqual({ content: '结论', source: 'agent', kind: 'Decision' })
+    expect(out).toEqual({ path: 'atom/x.md', status: 'saved' })
+  })
+
+  it('save kind 缺省时不传 kind 字段', async () => {
+    const { invoker, calls } = makeInvoker()
+    const client = new OctopBridgeClient(invoker)
+    await client.save({ content: '结论', source: 'agent' })
+    expect(calls[0]!.args).toEqual({ content: '结论', source: 'agent' })
+  })
+
+  it('save 不幂等：两次调用都发网络', async () => {
+    const { invoker, calls } = makeInvoker()
+    const client = new OctopBridgeClient(invoker)
+    await client.save({ content: '结论', source: 'agent' })
+    await client.save({ content: '结论', source: 'agent' })
+    expect(calls).toHaveLength(2)
+  })
+
+  it('save 错误传播：invoker throw → save throw', async () => {
+    const invoker: ToolInvoker = async () => { throw new Error('save failed') }
+    const client = new OctopBridgeClient(invoker)
+    await expect(client.save({ content: '结论', source: 'agent' })).rejects.toThrow(/save failed/)
+  })
+
+  it('save 非对象响应 → 空 SaveResult', async () => {
+    const invoker: ToolInvoker = async () => 'plain-string'
+    const client = new OctopBridgeClient(invoker)
+    const out = await client.save({ content: '结论', source: 'agent' })
+    expect(out).toEqual({})
+  })
+})
+
 describe('G6 端口守卫', () => {
   it('ToolInvoker 非函数 → 构造抛错', () => {
     // @ts-expect-error 故意传非函数，验证构造守卫。

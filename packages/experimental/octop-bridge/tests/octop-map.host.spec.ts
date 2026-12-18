@@ -10,6 +10,8 @@ import {
   toolName,
   resolveWhitelistedTool,
   mapMessageToCaptureInput,
+  mapSaveInput,
+  mapSaveResult,
   mapSearchInput,
   mapSearchResultItem,
   SEARCH_CORPUS,
@@ -100,6 +102,25 @@ describe('G6-7 search score 可能为 null（不当 number 用）', () => {
   })
   it('缺字段容错', () => {
     expect(mapSearchResultItem({})).toEqual({ content: '', path: undefined, score: null })
+  })
+})
+
+describe('G6-8 save 直存映射（memory_save）', () => {
+  it('mapSaveInput 序列化 content/source/kind', () => {
+    expect(mapSaveInput({ content: '结论', source: 'agent', kind: 'Decision' }))
+      .toEqual({ content: '结论', source: 'agent', kind: 'Decision' })
+  })
+  it('mapSaveInput kind 缺省省略字段', () => {
+    expect(mapSaveInput({ content: '结论', source: 'agent' }))
+      .toEqual({ content: '结论', source: 'agent' })
+  })
+  it('mapSaveResult 解包 path/status', () => {
+    expect(mapSaveResult({ path: 'atom/x.md', status: 'saved' }))
+      .toEqual({ path: 'atom/x.md', status: 'saved' })
+  })
+  it('mapSaveResult 缺失/非字符串字段省略', () => {
+    expect(mapSaveResult({})).toEqual({})
+    expect(mapSaveResult({ path: 42, status: null })).toEqual({})
   })
 })
 

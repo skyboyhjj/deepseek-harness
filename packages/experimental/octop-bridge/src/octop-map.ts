@@ -116,6 +116,60 @@ export function mapMessageToCaptureInput(
   }
 }
 
+// ───────────────────────── §2.5 直存：save 入参/结果 ─────────────────────────
+
+/** save 原子类型（枚举，不透传 string）。serve 的 kind 可选，桥侧同样可选。 */
+export type SaveKind = 'Fact' | 'Preference' | 'Decision' | 'Task'
+
+/**
+ * 直存一条结论（已提炼，跳 capture 提炼链）。
+ * 对齐 serve memory_save 实测 schema：required=[content, source]，kind 可选。
+ * 不幂等：桥层不加幂等键，重复调用直落多条，去重是调用方责任。
+ */
+export interface SaveInput {
+  /** 已提炼的结论内容 */
+  content: string
+  /** 来源标识（谁存的：agent/user/...），serve required */
+  source: string
+  /** 原子类型（枚举）；serve 可选，缺省省略 */
+  kind?: SaveKind
+}
+
+/** save 返回（以 serve 真实响应为准，宽松解包，缺失字段省略）。 */
+export interface SaveResult {
+  /** 落库路径（形如 atom/<uuid>.md） */
+  path?: string
+  /** 落库状态 */
+  status?: string
+}
+
+/**
+ * save 入参 → serve 工具入参（kind 缺省时省略字段）。
+ * @param input - 桥侧直存入参。
+ * @returns serve 接受的工具入参对象。
+ */
+export function mapSaveInput(input: SaveInput): Record<string, unknown> {
+  return {
+    content: input.content,
+    source: input.source,
+    ...(input.kind ? { kind: input.kind } : {}),
+  }
+}
+
+/**
+ * serve save 返回 → 桥 SaveResult（宽松解包，取 path/status，缺失省略）。
+ * @param raw - serve 返回的工具结果对象。
+ * @returns 桥侧 SaveResult。
+ */
+export function mapSaveResult(raw: Record<string, unknown>): SaveResult {
+  const path = typeof raw.path === 'string' ? raw.path : undefined
+  const status = typeof raw.status === 'string' ? raw.status : undefined
+  return {
+    ...(path === undefined ? {} : { path }),
+    ...(status === undefined ? {} : { status }),
+  }
+}
+
 // ───────────────────────── §3 召回：search/get 结果映射 ─────────────────────────
 
 /** memory_search corpus 取值（实测扩到 6 值，非文档旧 3 值） */
