@@ -117,7 +117,7 @@ const hit = await bridge.recall({ query, corpus: 'atom' }); // 检索
 - grep 确认 harness 生产路径**无绕桥直调** `mcp__octop-memory__*`（ADR-B4 落地核）。
 - **不验真连**：Q4 实证无真 serve invoker，`capture/recall` 真闭环归 B3（A-full 真 DSH 环境）。
 
-> **口径红线**：B2 绿 = 类型对 + 接线结构对 + 构建过，**不等于**真 serve 上 capture/recall 闭环。同 save 封装「单测层绿 ≠ 真连层绿」，本刀验收**只承诺类型层**。真连归 B3。
+> **口径红线（两层）**：① B2 绿 = 类型对 + 接线结构对 + 构建过，**不等于**真 serve 上 capture/recall 闭环（同 save 封装「单测层绿 ≠ 真连层绿」）。② **B2 合入 ≠ harness 已接记忆**——本刀交付的是「接线零件」（`createOctopSharedMemory` 工厂），无任何生产代码路径调用它；真正挂载到 `recallNote`/检索路径 + 本地/Octop 编排 = B3。**零件就绪 ≠ 焊上通电**，B2 合入后 harness 运行时行为零变化。
 
 **commit 分层**：
 - B2 一个 commit（接线 + dep 声明 `workspace:*`）。
