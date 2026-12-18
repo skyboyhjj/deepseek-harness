@@ -48,6 +48,8 @@
     "@deepseek-ai/dsh-deepseek-auth": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-llm-deepseek-api-key": "workspace:*",
+    "@deepseek-ai/dsh-octop-bridge-wiring": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*",
     "@types/better-sqlite3": "^9.6.0"
   }
 }
