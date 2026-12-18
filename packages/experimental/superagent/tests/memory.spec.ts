@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { SuperagentEngine } from '../src/engine.ts'
-import { appendNote, asData, curateOnClose, falsify, journalOf, MEM_BUDGET, openMemDb, patchMem, promote, queryMem, recall, truncateBytes } from '../src/memory.ts'
+import { appendNote, asData, curateOnClose, falsify, insertMemRaw, journalOf, MEM_BUDGET, openMemDb, patchMem, promote, queryMem, recall, setMemRawMirror, truncateBytes } from '../src/memory.ts'
 import { erasePii } from '../src/erasure.ts'
 import type { Mandate } from '../src/types.ts'
 
@@ -389,5 +389,40 @@ describe('刀 2 收口（双写入口 + 四洞 + 欠账）', () => {
     const ticket = engine.createTicket({ threadId: thread.id, mandate: mandate() }).ticket
     curateOnClose(db, ticket, 'rejected')
     expect(db.prepare('SELECT COUNT(*) AS c FROM mem_episode').get()).toEqual({ c: 0 })
+  })
+})
+
+describe('insertMemRaw 镜像挂载点（B3a capture）', () => {
+  it('未挂镜像 → 本地写照常返回，不触发镜像', () => {
+    const db = openMemDb(':memory:')
+    expect(insertMemRaw(db, { ticketId: 't', origin: 'derived', body: 'hello' })).toBe(1)
+  })
+
+  it('挂镜像 → 写成功后 fire 一次，载荷含 sanitized body 与 row id', () => {
+    const db = openMemDb(':memory:')
+    const seen: unknown[] = []
+    setMemRawMirror(db, rec => { seen.push(rec) })
+    const id = insertMemRaw(db, { ticketId: 't1', origin: 'derived', body: 'hello world', repo: 'order-svc', channel: 'ops' })
+    expect(id).toBe(1)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ id: 1, ticketId: 't1', origin: 'derived', body: 'hello world', repo: 'order-svc', channel: 'ops' })
+  })
+
+  it('appendNote 经唯一写原语同样触发镜像', () => {
+    const db = openMemDb(':memory:')
+    const seen: unknown[] = []
+    setMemRawMirror(db, rec => { seen.push(rec) })
+    appendNote(db, 't2', 'derived', 'a note', 'order-svc')
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ ticketId: 't2', body: 'a note', repo: 'order-svc' })
+  })
+
+  it('卸载镜像（undefined）→ 不再触发', () => {
+    const db = openMemDb(':memory:')
+    let calls = 0
+    setMemRawMirror(db, () => { calls += 1 })
+    setMemRawMirror(db, undefined)
+    insertMemRaw(db, { ticketId: 't', origin: 'derived', body: 'x' })
+    expect(calls).toBe(0)
   })
 })

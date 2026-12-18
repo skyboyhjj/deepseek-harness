@@ -88,6 +88,28 @@ export interface MemRawRec {
   readonly trust?: TrustLevel
 }
 
+/** 镜像载荷：本地 mem_raw 成功落库后交给外部共享增强（Octop capture）的只读事实。 */
+export interface MemRawMirrorRec {
+  readonly id: number
+  readonly ticketId: string
+  readonly origin: 'derived' | 'external'
+  readonly body: string
+  readonly repo: string | null
+  readonly channel: string | null
+}
+
+/** 镜像回调：insertMemRaw 成功返回后同步调用；fire-and-forget，调用方负责吞尽所有异常。 */
+export type MemRawMirror = (rec: MemRawMirrorRec) => void
+
+/** 每个 db 一份可选镜像；harness 接线用它把 Octop 焊到唯一写出口（不配=无镜像）。 */
+const memRawMirrors = new WeakMap<MemDb, MemRawMirror>()
+
+/** 把外部镜像挂到某个 db 的写出口；传 undefined 卸载。 */
+export function setMemRawMirror(db: MemDb, mirror: MemRawMirror | undefined): void {
+  if (mirror === undefined) memRawMirrors.delete(db)
+  else memRawMirrors.set(db, mirror)
+}
+
 /** 唯一写 mem_raw 出口：asData 剥壳，空则 Fail-Closed，mem_raw + mem_fts 同事务。 */
 export function insertMemRaw(db: MemDb, r: MemRawRec): number {
   const safe = asData(r.body)
@@ -103,7 +125,10 @@ export function insertMemRaw(db: MemDb, r: MemRawRec): number {
       .run(String(id), safe.body, r.repo ?? null, r.channel ?? null)
     return id
   })
-  return tx()
+  const id = tx()
+  // 后置副作用：本地写已提交后才镜像，失败由镜像回调自吞，绝不反噬写路径。
+  memRawMirrors.get(db)?.({ id, ticketId: r.ticketId, origin: r.origin, body: safe.body, repo: r.repo ?? null, channel: r.channel ?? null })
+  return id
 }
 
 /** Append one sanitized record plus its FTS index (R-8)；签名不动，函数体改调唯一原语。 */

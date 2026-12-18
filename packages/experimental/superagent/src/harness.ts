@@ -5,10 +5,12 @@
  * @module @deepseek-ai/dsh-superagent
  */
 
+import type { OctopBridgeClient } from '@deepseek-ai/dsh-octop-bridge'
 import { SuperagentEngine, type DrainOutboxResult, type SuperagentEngineOptions } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
 import { SuperagentRouter, type RouteOutcome, type RouterPolicy } from './router.ts'
-import type { MemDb } from './memory.ts'
+import { setMemRawMirror, type MemDb } from './memory.ts'
+import { createOctopCaptureMirror } from './octop-shared-memory.ts'
 import type { SourceMessage } from './source.ts'
 import { Channel } from './channel.ts'
 import { WorkerPool, type Worker } from './worker.ts'
@@ -28,6 +30,10 @@ export interface SuperagentHarnessOptions {
   readonly engine?: SuperagentEngineOptions
   readonly policy?: RouterPolicy
   readonly memory?: MemDb
+  /** Optional Octop shared-memory bridge; absent = pure local, behavior unchanged. */
+  readonly octop?: OctopBridgeClient
+  /** Enable the Octop capture mirror; defaults to false (挂载 ≠ 启用). */
+  readonly octopEnabled?: boolean
   readonly workdir?: Workdir
   readonly worker?: Worker
   readonly channel?: Channel
@@ -72,6 +78,9 @@ export class SuperagentHarness {
   private wire(engine: SuperagentEngine, options: SuperagentHarnessOptions): void {
     this.engine = engine
     this.router = new SuperagentRouter(engine, options.policy, undefined, options.memory)
+    if (options.memory !== undefined) {
+      setMemRawMirror(options.memory, createOctopCaptureMirror(options.octop, options.octopEnabled ?? false))
+    }
     this.session = engine.forMainSession()
     this.workdir = options.workdir ?? new MemoryWorkdir()
     this.channel = options.channel ?? new Channel()

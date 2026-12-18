@@ -1,8 +1,12 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import type { ToolExecutor } from '@deepseek-ai/dsh-octop-bridge-wiring'
 import {
   Channel,
+  createOctopSharedMemory,
   FatalError,
+  insertMemRaw,
   MemoryWorkdir,
+  openMemDb,
   RetryableError,
   SuperagentEngine,
   SuperagentError,
@@ -16,6 +20,15 @@ import {
   type Worker,
   type WorkerResult,
 } from '../src/index.ts'
+
+/** 最小工具执行面 mock：构造桥只需 execute 面，不真调工具。 */
+function mockTools(): ToolExecutor {
+  return {
+    async execute() {
+      return { results: [], additionalContexts: [], concluded: false }
+    },
+  }
+}
 
 function mandate(overrides: Partial<Mandate> = {}): Mandate {
   return {
@@ -311,5 +324,36 @@ describe('SuperagentHarness end-to-end', () => {
     expect(snapshot.assignments).toHaveLength(2)
     expect(snapshot.reports).toHaveLength(2)
     expect(harness.replies).toHaveLength(2)
+  })
+})
+
+describe('SuperagentHarness octop 镜像接线（B3a capture）', () => {
+  it('注入 octop 且开关开 → 写本地记忆顺带 capture 一次', () => {
+    const db = openMemDb(':memory:')
+    const bridge = createOctopSharedMemory(mockTools())
+    const capture = vi.spyOn(bridge, 'capture').mockResolvedValue({ ok: true, deduped: false, result: {} })
+
+    new SuperagentHarness({ memory: db, octop: bridge, octopEnabled: true })
+    insertMemRaw(db, { ticketId: 't', origin: 'derived', body: 'hello' })
+
+    expect(capture).toHaveBeenCalledTimes(1)
+  })
+
+  it('开关关 → 即使注入 bridge 也不发起 capture（挂载≠启用）', () => {
+    const db = openMemDb(':memory:')
+    const bridge = createOctopSharedMemory(mockTools())
+    const capture = vi.spyOn(bridge, 'capture')
+
+    new SuperagentHarness({ memory: db, octop: bridge, octopEnabled: false })
+    insertMemRaw(db, { ticketId: 't', origin: 'derived', body: 'hello' })
+
+    expect(capture).not.toHaveBeenCalled()
+  })
+
+  it('未注入 octop → 纯本地写，行为=现在', () => {
+    const db = openMemDb(':memory:')
+    new SuperagentHarness({ memory: db, octopEnabled: true })
+    insertMemRaw(db, { ticketId: 't', origin: 'derived', body: 'hello' })
+    expect(db.prepare('SELECT COUNT(*) AS c FROM mem_raw').get()).toEqual({ c: 1 })
   })
 })
