@@ -13,12 +13,16 @@ import {
   TOOL_WHITELIST,
   resolveWhitelistedTool,
   mapMessageToCaptureInput,
+  mapSaveInput,
+  mapSaveResult,
   mapSearchInput,
   mapSearchResultItem,
   toolName,
   type CanonicalMessageLike,
   type CanonicalConversationLike,
   type CaptureInput,
+  type SaveInput,
+  type SaveResult,
   type SearchInput,
   type RecallHit,
 } from './octop-map.ts'
@@ -175,6 +179,26 @@ export class OctopBridgeClient {
       this.retryOpts,
       { logger: this.log, label: 'get' },
     )
+  }
+
+  /**
+   * 直存一条结论（memory_save，跳 capture 提炼链）。
+   * 选型：发生过的事（会话记录/事件日志）→ capture；确认的结论/决策 → save。
+   *  - 不幂等：桥层不加幂等键，每次调用直落一条，去重是调用方责任。
+   *  - 重试：仅瞬时错误重试，非瞬时快速失败（同 capture/get）。
+   *  - 解包：serve 返回宽松解包为 SaveResult，缺失字段省略。
+   */
+  async save(input: SaveInput): Promise<SaveResult> {
+    const registeredName = resolveWhitelistedTool(TOOL_WHITELIST.save)
+    const args = mapSaveInput(input)
+    const raw = await retry(
+      () => this.invoker(registeredName, args),
+      this.retryOpts,
+      { logger: this.log, label: 'save' },
+    )
+    this.log.info?.(`[octop-bridge] save ok, source=${input.source}`)
+    if (!isRecord(raw)) return {}
+    return mapSaveResult(raw)
   }
 
   /** 当前桥依赖的注册名清单（供自检/健康检查，不含任何凭证）。 */

@@ -49,26 +49,27 @@ async save(input: SaveInput): Promise<SaveResult> {
 
 ## §2 改动清单（一个内聚 PR）
 
+> 施工核正：`save` 早在 `TOOL_WHITELIST`（octop-map.ts 白名单 6 工具之一），无需加映射；类型在 `octop-map.ts`（无独立 `types.ts`）；函数命名对齐现有 `map*` 风格（非 `serialize/deserialize`）；`index.ts` barrel 无需改（类型走 `./src` 子路径，与 capture 类型同模式）。
+
 | 文件 | 改动 |
 |---|---|
-| `src/whitelist.ts`（TOOL_WHITELIST 定义处） | 加 `save: 'memory_save'` + `resolveWhitelistedTool` 映射 |
-| `src/types.ts` | 加 `SaveInput` / `SaveResult` / `SaveKind` |
-| `src/octop-client.ts` | 加 `save()` + `serializeSaveInput` / `deserializeSaveResult` |
-| `src/index.ts`（barrel） | 导出新类型 |
-| `test/`（或 G6 行为门） | 加 save 用例 |
+| `src/octop-map.ts` | 加 `SaveKind` / `SaveInput` / `SaveResult` 类型 + `mapSaveInput` / `mapSaveResult` 纯函数 |
+| `src/octop-client.ts` | 加 `save()` 方法（不幂等、只转发+解包）+ 选型口诀进 JSDoc |
+| `tests/octop-map.host.spec.ts` | 加 save 序列化/解包用例 |
+| `tests/octop-client.host.spec.ts` | 加 save 工具名/解包/错误传播/不幂等用例 |
 
 ---
 
-## §3 接口定义（最终版，已锁定）
+## §3 接口定义（施工核正版）
 
 ```ts
-// types.ts
+// octop-map.ts
 export type SaveKind = 'Fact' | 'Preference' | 'Decision' | 'Task';
 
 export interface SaveInput {
   content: string;      // 已提炼的结论内容
-  kind: SaveKind;       // 原子类型（枚举，非透传 string）
-  source?: string;      // 来源标识（agent/user/...）
+  source: string;       // 来源标识（agent/user/...），serve required=[content,source]
+  kind?: SaveKind;      // 原子类型（枚举）；serve 可选，缺省省略
   // 无幂等键——save 不幂等
 }
 
@@ -79,11 +80,15 @@ export interface SaveResult {
 }
 ```
 
+> 施工核正：初版 `source?`（可选）、`kind`（必填）与真实 serve schema **相反**（`required=[content,source]`，`kind` 可选），已订正为 `source` 必填、`kind` 可选，以真实 schema 为准。
+>
 > `SaveResult` 字段以服务端 `memory_save` 真实响应为准，实现时按实际校准；但**不新增**幂等键与 duplicateHint 字段。
 
 ---
 
 ## §4 验收
+
+> **验证状态（施工核正）**：单测 + 类型层已绿（67 passed + tsc 通过）；真连层（C5 回退走 `bridge.save`）**待做**——单测绿只证代码逻辑对，不证 save 对真 serve 落库可召回。
 
 **单测**（mock invoker）：
 - save 调用了正确工具名 `mcp__octop-memory__memory_save`
@@ -149,11 +154,10 @@ export interface SaveResult {
 
 ## §9 交付清单
 
-- [ ] whitelist 加 save 映射
-- [ ] types.ts 加 SaveInput / SaveResult / SaveKind
-- [ ] octop-client.ts 加 save() + 序列化/反序列化
-- [ ] barrel 导出
-- [ ] 单测（工具名 / 序列化 / 解包 / 错误传播）
+- [x] whitelist 加 save 映射（核正：save 早在 TOOL_WHITELIST，无需动）
+- [x] octop-map.ts 加 SaveInput / SaveResult / SaveKind + mapSaveInput / mapSaveResult
+- [x] octop-client.ts 加 save() + 序列化/反序列化
+- [x] 单测（工具名 / 序列化 / 解包 / 错误传播 / 不幂等）
+- [x] capture vs save 选型指引写进 JSDoc（save 方法注释）
 - [ ] e2e：C5 回退走 bridge.save，验通
-- [ ] capture vs save 选型指引写进注释/文档
 - [ ] PR（base super-agent，merge commit 不 squash）
