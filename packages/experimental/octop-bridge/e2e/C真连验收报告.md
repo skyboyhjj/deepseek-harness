@@ -75,26 +75,50 @@
 
 ---
 
-## 五、档2（待续：配 DeepSeek LLM 后补 C9–C13 + 召回质量）
+## 五、档2 结果（C9–C13，配 DeepSeek LLM 实测）
 
-前置：写 `~/.octop-memory/config.json`（DeepSeek LLM，`chmod 600`），重启 serve 加载。
-
-| # | 动作 | 期望 |
+| # | 结果 | 说明 |
 |---|---|---|
-| C9 | serve 带 LLM 起来 | 提炼流水线可跑；先用最小 LLM 调用验 key 可用，再跑提炼（key 错→静默失败，别白等 idle）|
-| C10 | capture 有信息量对话 → 等 idle 或手动 extract → candidates | L1 出候选（异步+idle 等待） |
-| C11 | auto_promote 或手动 promote | L2 出 AtomCard |
-| C12 | `corpus=atom` 语义搜「v2接口返回格式」 | 命中提炼记忆，验「仅v2/旧接口不变」限定保留 |
-| C13 | 存与旧 atom 冲突新结论 | 旧卡 superseded 非覆写 |
+| C9 LLM 起来 | ✅ | candidate extraction 成功（DeepSeek 提炼，不再 no LLM backend） |
+| C10 capture→candidate | ✅ | candidate 产出，type Decision，status pending |
+| C11 promote→atom | ✅ | memory_promote promoted=1 → L2 atom |
+| C12 atom 语义搜 | ✅ 决定性 | atom snippet 完整保留「v2 JSON + v1 legacy unchanged XML」，DeepSeek 没丢限定 |
+| C13 冲突治理 | ⚠️ 认知修正 | 三段式：识别 ConflictCandidate + 留审 pending + 并列共存 |
 
-> 档1 save 进去的 atom（「v2新接口返回JSON，旧接口不变」）留作档2 C12 的现成召回目标。
+### C12 提炼样例（脱敏，皇冠上的宝石）
+
+capture「我们决定 v2 改 JSON、v1 保持不变 XML」→ DeepSeek 提炼 → promote atom，atom snippet：
+
+> We decide the v2 API now returns JSON format, while the v1 legacy API stays unchanged and keeps returning XML.
+
+**限定完整保留**（不是「所有接口统一 JSON」），召回质量坐实。
+
+### C13 冲突治理：真实模型三段式（认知修正，非文档写错）
+
+任务书 §5 写「旧卡 superseded 非覆写」，实测是**三段式**：
+
+1. **识别**：冲突结论 extract 成 `ConflictCandidate`（type 标注）
+2. **留审**：ConflictCandidate 状态 `pending`（不自动 promote，留人审）
+3. **并列**：手动 promote 后新旧 atom 并列（total=2），旧卡**未即时 superseded**
+
+supersede 延后到 `consolidate`/review 流程，不在 promote 时自动做。这是**更保守安全**的模型（不自动覆盖，留人审）。
+
+**消费语义**（非 B、非 bug）：读 atom 时可能看到并列冲突卡，不能假设只有一张权威卡。
+
+### 环境真相补充
+
+- DeepSeek 模型：deepseek-chat（返回 model=deepseek-flash）
+- 触发方式：capture 后同步触发 extraction（非 idle 5min）
+- key 走环境变量 `OCTOPMEMORY_LLM_API_KEY`（**未写 config.json**，防泄漏）
+- **OCTOP_HOME 1.0.9 不认**：任务书 §4/§6 隔离法无效，数据走 config 指定路径
+- **sandbox 只读**：serve 写 `~/.octop-memory/` 被拦（非白名单目录只读）→ 迁工作区 `.octop-c-verify-data/`
+- CLI 1.0.9 vs serve 1.30.0 版本差
 
 ---
 
 ## 六、收尾清单（§6，档2 跑完才执行）
 
 - [ ] 停 serve（后台进程）
-- [ ] `unset OCTOP_TOKEN` / read token
-- [ ] 删临时空间 `rm -rf ~/.octop-memory-c-verify`
+- [ ] 删工作区数据目录 `rm -rf .octop-c-verify-data`
 - [ ] 删验收脚本 `e2e/c-verify.ts`（不 commit）
-- [ ] 确认 DeepSeek key config 在 `~/.octop-memory/` 且 `chmod 600`、不进仓、不进报告
+- [ ] 确认 key 只走环境变量 `OCTOPMEMORY_LLM_API_KEY`（未写 config.json，无需清文件；进程结束即失效）

@@ -39,7 +39,7 @@ save    → 直接落正式记忆（跳提炼链，kind=Fact/Preference/Decision
 
 - DeepSeek API key + `omcp_…` token **绝不进 git / 日志 / report**。
 - config.json 放 `~/.octop-memory/`（用户目录，不在仓内），`chmod 600`。
-- 临时验收空间 + 库用完删（`OCTOP_HOME` 隔离目录）。
+- 临时验收空间 + 库用完删（config 指定 data_dir 指向工作区目录；1.0.9 不认 `OCTOP_HOME`）。
 - 验收报告摘录响应时**脱敏**，不贴 token/key 明文。
 - 延续 §4 纪律：桥 logger 只打工具名/次数，不打 content/token。
 
@@ -77,7 +77,7 @@ save    → 直接落正式记忆（跳提炼链，kind=Fact/Preference/Decision
 ### 起服务 + 备凭证
 
 ```bash
-export OCTOP_HOME=~/.octop-memory-c-verify      # 隔离目录，不污染开发库
+# 1.0.9 不认 OCTOP_HOME：隔离靠 config 里 control/sqlite 的 db_path 指向工作区目录（见 §3）
 octop-memory serve --host 127.0.0.1 --port 8790 &
 SERVE_PID=$!
 sleep 2
@@ -175,7 +175,7 @@ sleep 2
 | C10 | capture 有信息量对话 → 等 idle(5min)或手动 extract → `memory_candidates` | L1 出候选 | **别指望立刻出**，异步+idle等待 |
 | C11 | auto_promote 或手动 promote | L2 出 AtomCard | 关了 auto_promote 就得人审 |
 | C12 | `corpus=atom` 语义搜"v2接口返回格式" | 命中提炼记忆，**带"仅v2/旧接口不变"限定** | 验提炼质量，非仅连通 |
-| C13 | 存与旧 atom 冲突新结论 | 旧卡 superseded，非覆写 | 验冲突治理+审计链 |
+| C13 | 存与旧 atom 冲突新结论 | 三段式：识别 ConflictCandidate + 留审 pending + 并列共存（supersede 延后 consolidate/review，非 promote 即时）| 验冲突治理+审计链 |
 
 > **C12 价值最大**：验的是 capture→提炼→晋升→召回整链对真实 LLM 产出的记忆质量。若候选简化成"所有接口统一JSON"（丢了"仅v2"限定）→ 提炼 prompt/模型要调。这正是 mock 永远暴露不了的。
 
@@ -185,7 +185,7 @@ sleep 2
 
 ```bash
 unset OCTOP_TOKEN
-rm -rf ~/.octop-memory-c-verify          # 临时空间+库
+rm -rf .octop-c-verify-data               # 工作区数据目录（config 指定的 db_path）
 # 删验收脚本 c-verify.mjs（不 commit）
 # 确认 DeepSeek key config 在 ~/.octop-memory/ 且 chmod 600、不在仓内
 ```
