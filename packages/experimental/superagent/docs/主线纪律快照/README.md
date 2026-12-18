@@ -62,6 +62,7 @@ SOP v1.1     ──定义──>  怎么核验（三方分离、证据分级、f
 
 **待办（全触发式）**：
 - 扩源（ChatGPT converter）
+- **fork 同步 upstream（落后 1193 commit）**：参考 `docs/11-SYNC/` 分叉治理方法论（慧惠模板：诊断→分诊→双轨 SLA，见 UPSTREAM_SYNC.md 6 阶段）；实施时先量化 ahead/behind + 双边改动规模，不硬 merge 追平
 - coverage/lint 基干清扫、legacy 完整树、kind 松绑、包名去前缀、sourceVersion 细粒度等挂账
 
 ## 五、无害残留
