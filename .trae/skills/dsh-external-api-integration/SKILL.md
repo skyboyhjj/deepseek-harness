@@ -16,6 +16,8 @@ description: Methodology and checklist for integrating an external MCP server or
 5. **绿≠对，看绿的是哪条门** —— 编译检查绿 ≠ 真打包绿；tsc 绿 ≠ 运行时真连。不同门防不同的错，别把一条门的绿当整条链的绿。
 6. **改一处查三处** —— 每次大改后全篇 grep 旧口径，状态标记/表格/挂账一起改。
 7. **实连探测是第一道门** —— 协议代、SDK 兼容、token 靠起真服务握手定清，没探明之前写代码是空写。
+8. **验证语义看返回值，不看查询结果** —— 不幂等/去重这类语义，验「每次写操作的返回值是否不同」，不能拿「查询命中数」反推：查询层可能有独立去重（save 每次落新 node_id = 不幂等，但 memory_search 对同 content 只回一条）。写层和读层语义可能相反，分别验。
+9. **凭证注入前先确认这步是否真需要凭证** —— 别照模板带多余的 key：save 直落 L2 无需 LLM key，带上去既无必要又踩「明文 key 进 shell」的安全拦截。先问「这一步到底需不需要凭证」，再决定怎么注入。
 
 ## 施工 checklist（6 阶段，顺序不跳）
 
@@ -26,6 +28,7 @@ description: Methodology and checklist for integrating an external MCP server or
 - `tools/list` 拉**真实**工具清单与入参 schema，不照文档数字
 - 确认 SDK 版本与协议代兼容（发一次 initialize 看接受与否）
 - 探测产物（含 token）按 PII 隔离，不入仓
+- CLI/config 配置机制拿真实行为验证：dotted key 是嵌套结构还是字面 key（`config set` 可能存错层级，需手写 config 或看源码确认）；数据目录写路径（SQLite WAL 需写 -wal/-shm，默认 `~/.xxx` 可能被 sandbox 拦，迁工作区目录）——用 `config show` / 源码确认，不凭文档/模板
 
 ### 阶段 1 · 边界与契约
 
