@@ -159,5 +159,5 @@ export interface SaveResult {
 - [x] octop-client.ts 加 save() + 序列化/反序列化
 - [x] 单测（工具名 / 序列化 / 解包 / 错误传播 / 不幂等）
 - [x] capture vs save 选型指引写进 JSDoc（save 方法注释）
-- [ ] e2e：C5 回退走 bridge.save，验通
-- [ ] PR（base super-agent，merge commit 不 squash）
+- [ ] e2e：C5 回退走 bridge.save，验通（并进 B 起 serve 时验）
+- [x] PR（#26 已合入 super-agent `c857c9daa0`，merge commit 不 squash）
