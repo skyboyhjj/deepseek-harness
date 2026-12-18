@@ -1,0 +1,17 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
+  },
+  "files": [
+    "src/createToolInvoker.ts",
+    "src/index.ts"
+  ],
+  "references": [
+    { "path": "../octop-bridge/tsconfig.host.json" },
+    { "path": "../../core/tools" },
+    { "path": "../../llm/llm" }
+  ]
+}
