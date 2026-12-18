@@ -8,12 +8,14 @@
  *   才查、失败只降级不拖垮本地；上报为可选镜像、失败只记日志。
  * - 两路结果分来源标注、不混排、不跨源比 score。
  *
- * 挂载点（供 harness 后续接入，本文件只提供构造、不挂载）：
- * - 写完本地记忆后 capture（镜像）；组上下文前 recall（增强）。
- * - 真 DSH ctx.tools 注入归 B3（A-full 真 DSH 环境）。
+ * 本文件只提供构造、不挂载：createOctopSharedMemory 造桥、createOctopCaptureMirror
+ * 造 capture 镜像回调；真正的焊点由 harness.ts 经 memory.ts `setMemRawMirror` 接上
+ * （B3a capture 镜像已挂，B3b recall 增强另开）。
+ * - 写完本地记忆后 capture（镜像）；组上下文前 recall（增强，B3b）。
  */
 import { OctopBridgeClient } from '@deepseek-ai/dsh-octop-bridge'
 import { createToolInvoker, type ToolExecutor } from '@deepseek-ai/dsh-octop-bridge-wiring'
+import type { MemRawMirror, MemRawMirrorRec } from './memory.ts'
 
 /** Octop 白名单（read+write 6 工具，与桥 TOOL_WHITELIST 值对齐；不给 review）。 */
 const OCTOP_WHITELIST = ['memory_search', 'memory_get', 'memory_raws', 'memory_candidates', 'memory_save', 'memory_capture'] as const
@@ -26,4 +28,31 @@ const OCTOP_WHITELIST = ['memory_search', 'memory_get', 'memory_raws', 'memory_c
 export function createOctopSharedMemory(tools: ToolExecutor): OctopBridgeClient {
   const invoker = createToolInvoker({ tools }, { whitelist: OCTOP_WHITELIST })
   return new OctopBridgeClient(invoker)
+}
+
+/**
+ * 构造 capture 镜像回调：本地 mem_raw 写成功后 fire-and-forget 上报到 Octop。
+ * 两条发布铁律在此落地：未注入桥或开关关 → 返回 undefined（整段跳过，行为=现在）；
+ * 注入且开 → 返回吞尽所有异常的镜像（capture 失败只告警，绝不反噬本地写路径）。
+ * @param octop - 已接好的桥（只需 capture 面）；B3b recall 增强复用同一桥。
+ * @param enabled - 特性开关（octopEnabled），默认关。
+ * @param log - 失败告警槽；缺省走 console.warn（superagent 无 logger 约定）。
+ * @returns 镜像回调；未启用时 undefined。
+ */
+export function createOctopCaptureMirror(
+  octop: Pick<OctopBridgeClient, 'capture'> | undefined,
+  enabled: boolean,
+  log: (message: string) => void = console.warn,
+): MemRawMirror | undefined {
+  if (octop === undefined || !enabled) return undefined
+  return (rec: MemRawMirrorRec) => {
+    void octop.capture(
+      // 角色按出身映射：harness 自生 derived=assistant；外部导入 external=system。
+      { id: `mem-raw:${rec.id}`, role: rec.origin === 'external' ? 'SYSTEM' : 'ASSISTANT', text: rec.body, timestamp: new Date().toISOString() },
+      { id: rec.ticketId },
+    ).catch((err: unknown) => {
+      const reason = err instanceof Error ? err.message : String(err)
+      log(`[octop] capture mirror failed for mem-raw:${rec.id}: ${reason}`)
+    })
+  }
 }
