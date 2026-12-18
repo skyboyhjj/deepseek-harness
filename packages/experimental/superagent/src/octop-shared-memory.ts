@@ -13,18 +13,17 @@
  * - 真 DSH ctx.tools 注入归 B3（A-full 真 DSH 环境）。
  */
 import { OctopBridgeClient } from '@deepseek-ai/dsh-octop-bridge'
-import { createToolInvoker } from '@deepseek-ai/dsh-octop-bridge-wiring'
-import type { ToolsService } from '@deepseek-ai/dsh-tools'
+import { createToolInvoker, type ToolExecutor } from '@deepseek-ai/dsh-octop-bridge-wiring'
 
 /** Octop 白名单（read+write 6 工具，与桥 TOOL_WHITELIST 值对齐；不给 review）。 */
 const OCTOP_WHITELIST = ['memory_search', 'memory_get', 'memory_raws', 'memory_candidates', 'memory_save', 'memory_capture'] as const
 
 /**
  * 构造 Octop 共享记忆桥：createToolInvoker({ tools }, { whitelist }) → OctopBridgeClient(invoker)。
- * @param tools - DSH ToolsService（真 ctx.tools），由 B3 真 DSH 环境注入。
+ * @param tools - 工具执行最小面（真 ctx.tools 满足此面），由 B3 真 DSH 环境注入。
  * @returns 接好 wiring 的桥，生产只走桥方法（capture/recall/get/save）。
  */
-export function createOctopSharedMemory(tools: ToolsService): OctopBridgeClient {
+export function createOctopSharedMemory(tools: ToolExecutor): OctopBridgeClient {
   const invoker = createToolInvoker({ tools }, { whitelist: OCTOP_WHITELIST })
   return new OctopBridgeClient(invoker)
 }
