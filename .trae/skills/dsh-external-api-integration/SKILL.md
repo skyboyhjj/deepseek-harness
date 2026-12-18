@@ -18,6 +18,7 @@ description: Methodology and checklist for integrating an external MCP server or
 7. **实连探测是第一道门** —— 协议代、SDK 兼容、token 靠起真服务握手定清，没探明之前写代码是空写。
 8. **验证语义看返回值，不看查询结果** —— 不幂等/去重这类语义，验「每次写操作的返回值是否不同」，不能拿「查询命中数」反推：查询层可能有独立去重（save 每次落新 node_id = 不幂等，但 memory_search 对同 content 只回一条）。写层和读层语义可能相反，分别验。
 9. **凭证注入前先确认这步是否真需要凭证** —— 别照模板带多余的 key：save 直落 L2 无需 LLM key，带上去既无必要又踩「明文 key 进 shell」的安全拦截。先问「这一步到底需不需要凭证」，再决定怎么注入。
+10. **数字/口径锚 git 事实，不锚文档互引** —— 台账里的数字（PR 数、分支数、commit 数）不能靠「多处文档互相引用一致」背书，同一错数字会被复制到多处，「一致」反而掩盖错误（本线「5 个 feature 分支」实为 6 个）。锚点 = git 事实：`git log --oneline --merges --grep="from <author>"` 列源分支、`git branch -a | grep <关键词>` 判全清并区分本线/他线残留；前缀（feat/fix/docs）分型计数。
 
 ## 施工 checklist（6 阶段，顺序不跳）
 

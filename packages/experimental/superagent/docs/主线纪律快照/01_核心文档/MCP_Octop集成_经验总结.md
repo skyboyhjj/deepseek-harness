@@ -133,4 +133,4 @@ bug A/B 逃过 33 条全绿，根因是召回门只写 `Array.isArray`——`[]`
 
 ## 沉淀
 
-本总结的 8 铁律 + 6 阶段 checklist 已固化成可复用 skill `dsh-external-api-integration`（`.trae/skills/`，skill 现含前 7 条）；接下一个外部 MCP/API 时触发复用。铁律 1 的 5 次「命名 vs 真数据」实证见 `references/naming-vs-reality.md`。
+本总结的铁律 + 6 阶段 checklist 已固化成可复用 skill `dsh-external-api-integration`（`.trae/skills/`，现含 10 条铁律；其中铁律 8「验证语义看返回值」、9「凭证注入前确认」为 C5 真连回验新增）；接下一个外部 MCP/API 时触发复用。铁律 1 的 5 次「命名 vs 真数据」实证见 `references/naming-vs-reality.md`。
