@@ -81,6 +81,13 @@ pnpm run redteam:sentinel # L6 哨兵（红5/绿0）
 
 **§0 公理**（v1.6）：日志全记，视图只投影干净的；导入只写存储，进视图走独立投影。墓碑真删/信任二轴/迁移重放/换手不翻车全是它的推论。
 
+## MCP/Octop 集成线（外部集成 · 全线封版 ✅）
+
+- **六 PR 全合（#20~#25）**：映射层 → 运行时层 → wiring 包 → 消费样例 + 转 lib 补坑（#24）+ C 真连通验收（#25）。
+- **验收**：档1 9 passed + 档2 C9–C13 全绿（C12 DeepSeek 未丢限定）。
+- **终态存档**：`docs/主线纪律快照/01_核心文档/MCP_Octop集成_全线封版归档.md`。
+- **挂账**（触发式）：B 接 harness 生产代码、桥补 save 封装。
+
 ## 待办事项
 
 - [x] **conversation 刀（V13 conversation payload import）**——桥 MVP 已落地（PR #14，`dsh-chat-import-bridge` 包 + `registerErasureHook`）：canonical → conversation payload → `conv_snapshot`/`conv_message` 落盘（replace 快照）+ mem_raw 派生投影（derived 封顶 0.5）。`normalizer.ts:35` 的 `TodoError` 保留为正名后的死路（.hmpkg 包路径按设计不支持 conversation，桥走自编排直导，不经 importPkg）。
