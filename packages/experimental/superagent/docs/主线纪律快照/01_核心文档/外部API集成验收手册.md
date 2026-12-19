@@ -233,6 +233,7 @@ async 骨架刀把 note 契约从 `{origin,body}` 重排成 `{local:{origin,body
 - **cordis 配置不展开 `${X}` 环境变量**：`url: ${OCTOP_SERVE_URL}` 是字面量，mcp-client 报 `TypeError: Invalid URL`；且默认 `failOnStartupError=false` 吞掉连接失败，静默无工具注册（`unknown tool` 在 wiring 层才暴露）。解法：`!!js process.env.X` + `failOnStartupError: true`。
 - **`ctx.tools` 属性访问需 `inject = ['tools']`**：否则 `cannot get property "tools" without inject`。可选服务用 `ctx.get(name)`，声明注入才用 `ctx.<name>`。
 - **`loader.await()` 不能在插件 apply 里直接 await**：死锁 `unsettled top-level await`（EXIT=13）。照 headless-runner 模式：`apply 里 void run()` + `run 里 await ctx.get('loader')?.await()`。
+- **④「`void run()`」还不够——`run()` 里必须先 `await ctx.get('loader')?.await()` 等 mcp-client 注册完工具**（竞态，前一个坑是启动期静态坑、这个是运行期竞态，更隐蔽）：mcp-client 的 `apply` 是异步连 serve + 同步工具，若 `run()` 不等 loader 就调 `ctx.tools`，capture/recall 会跑在工具注册前 → `unknown tool "mcp__octop-memory__memory_search"`（A-full 验证插件踩过，真环境导入器/召回抽检首次跑又踩）。真环境工具（`octop-importer.ts` / `octop-recall-eval.ts`）的 `run()` 首行必须补这一行。
 
 ---
 
