@@ -6,6 +6,7 @@
  * @module @deepseek-ai/dsh-superagent
  */
 
+import type { OctopBridgeClient } from '@deepseek-ai/dsh-octop-bridge'
 import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
 import { SourceAdapter, stripExternalRefs, stripStamp, type SourceMessage } from './source.ts'
@@ -195,6 +196,21 @@ export interface RecallNote {
   readonly shared?: { readonly origin: 'shared'; readonly body: string }
 }
 
+/** recall 增强接线（B3b-ii）：桥 + 独立子开关 + 硬超时，与 capture 的 octopEnabled 分离。 */
+export interface RouterRecallOptions {
+  /** 已接好的 Octop 桥（只需 recall 面）；未注入 = 纯本地。 */
+  readonly octop?: Pick<OctopBridgeClient, 'recall'>
+  /** recall 增强开关，默认 false（分阶段通电，允许只镜像不增强）。 */
+  readonly enabled?: boolean
+  /** 硬超时（毫秒），默认 200。 */
+  readonly timeoutMs?: number
+}
+
+/** 硬超时：ms 后 resolve undefined，供 Promise.race 降级用。 */
+function recallTimeout(ms: number): Promise<undefined> {
+  return new Promise(resolve => setTimeout(() => resolve(undefined), ms))
+}
+
 /** Result of delivering a follow-up directly to its subscribed ticket. */
 export interface DirectOutcome {
   readonly kind: 'direct'
@@ -261,6 +277,7 @@ export class SuperagentRouter {
     private readonly policy: RouterPolicy = {},
     private readonly caps: { vision?: boolean } = { vision: false },
     private readonly memory?: MemDb,
+    private readonly recall?: RouterRecallOptions,
   ) {
     this.sources = new SourceAdapter(engine.forSources())
     this.session = engine.forMainSession()
@@ -307,11 +324,36 @@ export class SuperagentRouter {
 
   /** Recall scoped memory into a data slot; never enters gate/assess/decision (R-5/R-13)。当前仅 routeExplicit 门注入。 */
   private async recallNote(text: string, repo: string | undefined, chatId: string): Promise<RoutedOutcome['note']> {
-    if (this.memory === undefined) return undefined
     const q = stripExternalRefs(text)
+    const local = this.localRecall(q, repo, chatId)
+    const shared = await this.sharedRecall(q)
+    if (local === undefined && shared === undefined) return undefined
+    return { ...(local === undefined ? {} : { local }), ...(shared === undefined ? {} : { shared }) }
+  }
+
+  /** 本地 FTS5 召回（主体，B3b-i 语义不变）。 */
+  private localRecall(q: string, repo: string | undefined, chatId: string): { readonly origin: 'derived'; readonly body: string } | undefined {
+    if (this.memory === undefined) return undefined
     const recalled = recall(queryMem(this.memory, q, repo, chatId))
     if (recalled === '') return undefined
-    return { local: { origin: 'derived', body: recalled } }
+    return { origin: 'derived', body: recalled }
+  }
+
+  /** Octop 共享召回（可选增强，B3b-ii 新增）：开关关/无桥 → undefined；超时/异常 → 降级只回 local。 */
+  private async sharedRecall(q: string): Promise<{ readonly origin: 'shared'; readonly body: string } | undefined> {
+    const octop = this.recall?.octop
+    if (octop === undefined || this.recall?.enabled !== true) return undefined
+    try {
+      const hits = await Promise.race([
+        octop.recall({ query: q, corpus: 'raw' }),
+        recallTimeout(this.recall.timeoutMs ?? 200),
+      ])
+      if (hits === undefined) return undefined
+      const body = hits.map(hit => hit.content).filter(content => content !== '').join('\n')
+      return body === '' ? undefined : { origin: 'shared', body }
+    } catch {
+      return undefined
+    }
   }
 
   private async routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment, chatId: string, text: string): Promise<RoutedOutcome> {
