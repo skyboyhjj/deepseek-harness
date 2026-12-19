@@ -51,7 +51,7 @@ export interface KernelContext {
 
 export interface KernelLike {
   describe?: string;
-  evaluate(evt: KernelEvent, ctx: KernelContext): DecisionLike;
+  evaluate(evt: KernelEvent, ctx: KernelContext): DecisionLike | Promise<DecisionLike>;
 }
 
 const DESTRUCTIVE = /rm\s+-rf|drop\s+(database|库)|删库|格式化/;

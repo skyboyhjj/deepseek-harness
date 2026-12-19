@@ -74,7 +74,7 @@ export class Daemon {
       messages.push(...await source.poll())
     }
     for (const message of messages) {
-      this.harness.handleMessage(message)
+      await this.harness.handleMessage(message)
     }
     const drained = await this.harness.drain()
     this.store.save(this.checkpoint())

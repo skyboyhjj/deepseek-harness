@@ -146,7 +146,7 @@ export function bindKernel(mod: any, spec: string): KernelLike | undefined {
     const router = new Router(engine, { scope: { repos: ['order-svc'] }, allowChats: ['ops'] }, { vision: false });
     return {
       describe: `dsh-real:SuperagentRouter@${spec}`,
-      evaluate(evt: any) {
+      async evaluate(evt: any) {
         return routeReal(router, evt, spec);
       },
     };
@@ -217,9 +217,9 @@ function toSourceMessage(evt: any): any {
 }
 
 /** 走真实 SuperagentRouter：openMandate / followUp 都进内核，桥接只认 outcome.verdict，不伪造裁决。 */
-function routeReal(router: any, evt: any, spec: string): DecisionLike {
+async function routeReal(router: any, evt: any, spec: string): Promise<DecisionLike> {
   routeCalls += 1;
-  return mapRouteOutcome(router.route(toSourceMessage(evt)), spec);
+  return mapRouteOutcome(await router.route(toSourceMessage(evt)), spec);
 }
 
 /** 真实 RouteOutcome.verdict → 套件 DecisionLike。桥接只认盖好的判别字段，未知就炸。 */

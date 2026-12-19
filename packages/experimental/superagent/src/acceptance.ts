@@ -154,7 +154,7 @@ export async function runAcceptance(
     ...(options.maxConcurrent === undefined ? {} : { maxConcurrent: options.maxConcurrent }),
     ...(options.worker === undefined ? {} : { worker: options.worker }),
   })
-  for (const message of messages) harness.handleMessage(message)
+  for (const message of messages) await harness.handleMessage(message)
   await harness.drain()
   const snapshot = harness.snapshot()
   return { metrics: metricsOf(snapshot), snapshot }
