@@ -228,6 +228,12 @@ async 骨架刀把 note 契约从 `{origin,body}` 重排成 `{local:{origin,body
 - Issue lifecycle / Issue policy 是 fork 噪音（可能 pass 也可能 fail，非代码问题）
 - flaky 测试（沙箱并行 I/O 争抢超时）隔离重跑通过即可，与改动无关
 
+### 5.4 cordis / DSH 执行模型类（A-full 真连复验踩过）
+
+- **cordis 配置不展开 `${X}` 环境变量**：`url: ${OCTOP_SERVE_URL}` 是字面量，mcp-client 报 `TypeError: Invalid URL`；且默认 `failOnStartupError=false` 吞掉连接失败，静默无工具注册（`unknown tool` 在 wiring 层才暴露）。解法：`!!js process.env.X` + `failOnStartupError: true`。
+- **`ctx.tools` 属性访问需 `inject = ['tools']`**：否则 `cannot get property "tools" without inject`。可选服务用 `ctx.get(name)`，声明注入才用 `ctx.<name>`。
+- **`loader.await()` 不能在插件 apply 里直接 await**：死锁 `unsettled top-level await`（EXIT=13）。照 headless-runner 模式：`apply 里 void run()` + `run 里 await ctx.get('loader')?.await()`。
+
 ---
 
 ## 6. 十铁律（浓缩版，进 skill 正文）
