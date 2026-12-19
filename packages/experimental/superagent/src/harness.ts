@@ -34,6 +34,10 @@ export interface SuperagentHarnessOptions {
   readonly octop?: OctopBridgeClient
   /** Enable the Octop capture mirror; defaults to false (挂载 ≠ 启用). */
   readonly octopEnabled?: boolean
+  /** Enable the Octop recall enhancement; defaults to false (独立于 capture 开关，分阶段通电). */
+  readonly octopRecallEnabled?: boolean
+  /** Octop recall hard timeout in ms; defaults to 200. */
+  readonly octopRecallTimeoutMs?: number
   readonly workdir?: Workdir
   readonly worker?: Worker
   readonly channel?: Channel
@@ -77,7 +81,11 @@ export class SuperagentHarness {
   /** Wire the router, pool, workdir, and channel over one engine. */
   private wire(engine: SuperagentEngine, options: SuperagentHarnessOptions): void {
     this.engine = engine
-    this.router = new SuperagentRouter(engine, options.policy, undefined, options.memory)
+    this.router = new SuperagentRouter(engine, options.policy, undefined, options.memory, {
+      ...(options.octop === undefined ? {} : { octop: options.octop }),
+      enabled: options.octopRecallEnabled ?? false,
+      timeoutMs: options.octopRecallTimeoutMs ?? 200,
+    })
     if (options.memory !== undefined) {
       setMemRawMirror(options.memory, createOctopCaptureMirror(options.octop, options.octopEnabled ?? false))
     }
