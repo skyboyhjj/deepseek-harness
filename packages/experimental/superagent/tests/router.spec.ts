@@ -4,6 +4,7 @@ import {
   SuperagentRouter,
   appendNote,
   openMemDb,
+  OctopMetrics,
   SourceAdapter,
   assess,
   decide,
@@ -365,5 +366,88 @@ describe('SuperagentRouter Octop shared recall (B3b-ii)', () => {
 
     expect(out.note?.local?.body).toBe('deploy')
     expect(out.note?.shared).toBeUndefined()
+  })
+
+  it('开关开命中 → 埋点计数 invoke/hit/latency', async () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'external', 'deploy', undefined, 'oc_group')
+    const recall = vi.fn().mockResolvedValue([{ content: 'shared deploy note', score: 0.9 }])
+    const metrics = new OctopMetrics({ octopEnabled: true, octopRecallEnabled: true })
+    const router = new SuperagentRouter(new SuperagentEngine(), undefined, undefined, db, { octop: { recall }, enabled: true, timeoutMs: 50, metrics })
+
+    await router.route(message({ text: 'deploy' }))
+
+    const s = metrics.snapshot().recall
+    expect(s.invoked).toBe(1)
+    expect(s.sharedHit).toBe(1)
+    expect(s.sharedMiss).toBe(0)
+    expect(s.timeout).toBe(0)
+    expect(s.error).toBe(0)
+    expect(s.latency.count).toBe(1)
+  })
+
+  it('bridge 返回空命中 → 埋点 miss（真没召回）', async () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'external', 'deploy', undefined, 'oc_group')
+    const recall = vi.fn().mockResolvedValue([])
+    const metrics = new OctopMetrics()
+    const router = new SuperagentRouter(new SuperagentEngine(), undefined, undefined, db, { octop: { recall }, enabled: true, timeoutMs: 50, metrics })
+
+    await router.route(message({ text: 'deploy' }))
+
+    expect(metrics.snapshot().recall.sharedMiss).toBe(1)
+  })
+
+  it('bridge 超时 → 埋点 timeout，degraded 汇总', async () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'external', 'deploy', undefined, 'oc_group')
+    const recall = vi.fn().mockImplementation(() => new Promise<never>(() => {}))
+    const metrics = new OctopMetrics()
+    const router = new SuperagentRouter(new SuperagentEngine(), undefined, undefined, db, { octop: { recall }, enabled: true, timeoutMs: 10, metrics })
+
+    await router.route(message({ text: 'deploy' }))
+
+    const s = metrics.snapshot().recall
+    expect(s.timeout).toBe(1)
+    expect(s.degraded).toBe(1)
+  })
+
+  it('bridge 抛错 → 埋点 error，degraded 汇总', async () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'external', 'deploy', undefined, 'oc_group')
+    const recall = vi.fn().mockRejectedValue(new Error('network down'))
+    const metrics = new OctopMetrics()
+    const router = new SuperagentRouter(new SuperagentEngine(), undefined, undefined, db, { octop: { recall }, enabled: true, timeoutMs: 50, metrics })
+
+    await router.route(message({ text: 'deploy' }))
+
+    const s = metrics.snapshot().recall
+    expect(s.error).toBe(1)
+    expect(s.degraded).toBe(1)
+  })
+
+  it('埋点计数抛异常 → 自吞，recall 主流程不反噬', async () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'external', 'deploy', undefined, 'oc_group')
+    const recall = vi.fn().mockResolvedValue([{ content: 'shared deploy note', score: 0.9 }])
+    const metrics = new OctopMetrics()
+    vi.spyOn(metrics, 'recallInvoke').mockImplementation(() => { throw new Error('metrics boom') })
+    const router = new SuperagentRouter(new SuperagentEngine(), undefined, undefined, db, { octop: { recall }, enabled: true, timeoutMs: 50, metrics })
+
+    const out = routed(await router.route(message({ text: 'deploy' })))
+
+    expect(out.note?.shared).toEqual({ origin: 'shared', body: 'shared deploy note' })
+  })
+
+  it('开关关 → 不埋点 invoked（挂载≠启用）', async () => {
+    const db = openMemDb(':memory:')
+    appendNote(db, 'tkt-1', 'external', 'deploy', undefined, 'oc_group')
+    const recall = vi.fn()
+    const metrics = new OctopMetrics()
+    const router = new SuperagentRouter(new SuperagentEngine(), undefined, undefined, db, { octop: { recall }, enabled: false, metrics })
+
+    await router.route(message({ text: 'deploy' }))
+
+    expect(metrics.snapshot().recall.invoked).toBe(0)
   })
 })

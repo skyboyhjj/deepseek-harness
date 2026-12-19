@@ -357,3 +357,47 @@ describe('SuperagentHarness octop 镜像接线（B3a capture）', () => {
     expect(db.prepare('SELECT COUNT(*) AS c FROM mem_raw').get()).toEqual({ c: 1 })
   })
 })
+
+describe('SuperagentHarness octop 埋点（P1）', () => {
+  it('getOctopMetrics 返回开关态快照，初始计数 0', () => {
+    const harness = new SuperagentHarness({ octopEnabled: true, octopRecallEnabled: true })
+    const s = harness.getOctopMetrics()
+    expect(s.switches).toEqual({ octopEnabled: true, octopRecallEnabled: true })
+    expect(s.recall.invoked).toBe(0)
+    expect(s.capture.invoked).toBe(0)
+  })
+
+  it('写记忆 capture → capture 埋点计数，reset 清零', async () => {
+    const db = openMemDb(':memory:')
+    const bridge = createOctopSharedMemory(mockTools())
+    vi.spyOn(bridge, 'capture').mockResolvedValue({ ok: true, deduped: false, result: {} })
+    const harness = new SuperagentHarness({ memory: db, octop: bridge, octopEnabled: true })
+    insertMemRaw(db, { ticketId: 't', origin: 'derived', body: 'hello' })
+    await new Promise(resolve => setImmediate(resolve))
+
+    expect(harness.getOctopMetrics().capture.invoked).toBe(1)
+    harness.resetOctopMetrics()
+    expect(harness.getOctopMetrics().capture.invoked).toBe(0)
+  })
+
+  it('handleMessage 触发 recall → recall 埋点计数（接线）', async () => {
+    const db = openMemDb(':memory:')
+    const bridge = createOctopSharedMemory(mockTools())
+    vi.spyOn(bridge, 'recall').mockResolvedValue([{ content: 'shared note', score: 0.9 }])
+    const harness = new SuperagentHarness({ memory: db, octop: bridge, octopRecallEnabled: true, octopRecallTimeoutMs: 50 })
+
+    await harness.handleMessage(groupMessage({ text: 'deploy' }))
+
+    expect(harness.getOctopMetrics().recall.invoked).toBe(1)
+  })
+
+  it('octopMetricsEnabled=false → 埋点空转（可整体关）', () => {
+    const db = openMemDb(':memory:')
+    const bridge = createOctopSharedMemory(mockTools())
+    vi.spyOn(bridge, 'capture').mockResolvedValue({ ok: true, deduped: false, result: {} })
+    const harness = new SuperagentHarness({ memory: db, octop: bridge, octopEnabled: true, octopMetricsEnabled: false })
+    insertMemRaw(db, { ticketId: 't', origin: 'derived', body: 'hello' })
+
+    expect(harness.getOctopMetrics().capture.invoked).toBe(0)
+  })
+})

@@ -11,6 +11,7 @@ import type { EngineForMainSession } from './roles.ts'
 import { SuperagentRouter, type RouteOutcome, type RouterPolicy } from './router.ts'
 import { setMemRawMirror, type MemDb } from './memory.ts'
 import { createOctopCaptureMirror } from './octop-shared-memory.ts'
+import { OctopMetrics, type OctopMetricsSnapshot } from './octop-metrics.ts'
 import type { SourceMessage } from './source.ts'
 import { Channel } from './channel.ts'
 import { WorkerPool, type Worker } from './worker.ts'
@@ -38,6 +39,8 @@ export interface SuperagentHarnessOptions {
   readonly octopRecallEnabled?: boolean
   /** Octop recall hard timeout in ms; defaults to 200. */
   readonly octopRecallTimeoutMs?: number
+  /** Enable the Octop observability metrics; defaults to true (pure in-memory, zero cost). */
+  readonly octopMetricsEnabled?: boolean
   readonly workdir?: Workdir
   readonly worker?: Worker
   readonly channel?: Channel
@@ -57,6 +60,7 @@ export class SuperagentHarness {
   private channel!: Channel
   private deliver!: ((reply: Reply) => void | Promise<void>) | undefined
   private destinations!: Map<ThreadId, string>
+  private metrics!: OctopMetrics
 
   constructor(options: SuperagentHarnessOptions = {}) {
     this.wire(new SuperagentEngine(options.engine), options)
@@ -81,13 +85,19 @@ export class SuperagentHarness {
   /** Wire the router, pool, workdir, and channel over one engine. */
   private wire(engine: SuperagentEngine, options: SuperagentHarnessOptions): void {
     this.engine = engine
+    this.metrics = new OctopMetrics({
+      enabled: options.octopMetricsEnabled ?? true,
+      octopEnabled: options.octopEnabled ?? false,
+      octopRecallEnabled: options.octopRecallEnabled ?? false,
+    })
     this.router = new SuperagentRouter(engine, options.policy, undefined, options.memory, {
       ...(options.octop === undefined ? {} : { octop: options.octop }),
       enabled: options.octopRecallEnabled ?? false,
       timeoutMs: options.octopRecallTimeoutMs ?? 200,
+      metrics: this.metrics,
     })
     if (options.memory !== undefined) {
-      setMemRawMirror(options.memory, createOctopCaptureMirror(options.octop, options.octopEnabled ?? false))
+      setMemRawMirror(options.memory, createOctopCaptureMirror(options.octop, options.octopEnabled ?? false, console.warn, this.metrics))
     }
     this.session = engine.forMainSession()
     this.workdir = options.workdir ?? new MemoryWorkdir()
@@ -136,6 +146,16 @@ export class SuperagentHarness {
   /** @returns An immutable view of engine state, for assertions and the panel. */
   snapshot() {
     return this.engine.snapshot()
+  }
+
+  /** @returns A read-only Octop observability metrics snapshot. */
+  getOctopMetrics(): OctopMetricsSnapshot {
+    return this.metrics.snapshot()
+  }
+
+  /** Reset the Octop observability counters (test use). */
+  resetOctopMetrics(): void {
+    this.metrics.reset()
   }
 
   /** @returns The replies sent by the channel, in order. */
