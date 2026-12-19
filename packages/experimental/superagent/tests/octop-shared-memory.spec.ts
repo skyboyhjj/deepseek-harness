@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ToolExecutor } from '@deepseek-ai/dsh-octop-bridge-wiring'
 import { createOctopCaptureMirror, createOctopSharedMemory } from '../src/octop-shared-memory.ts'
+import { OctopMetrics } from '../src/octop-metrics.ts'
 import type { MemRawMirrorRec } from '../src/memory.ts'
 
 /** 最小工具执行面 mock：构造桥只需 execute 面，不真调工具。 */
@@ -84,5 +85,38 @@ describe('createOctopCaptureMirror', () => {
     expect(warn.mock.calls[0]![0]).toContain('mem-raw:4')
     expect(warn.mock.calls[0]![0]).toContain('boom')
     warn.mockRestore()
+  })
+
+  it('capture 成功 → 埋点 invoke/success（P1）', async () => {
+    const capture = vi.fn().mockResolvedValue({ ok: true, deduped: false, result: {} })
+    const metrics = new OctopMetrics({ octopEnabled: true })
+    createOctopCaptureMirror({ capture }, true, console.warn, metrics)!(rec({ id: 5 }))
+    await new Promise(resolve => setImmediate(resolve))
+
+    const s = metrics.snapshot().capture
+    expect(s.invoked).toBe(1)
+    expect(s.success).toBe(1)
+    expect(s.failure).toBe(0)
+  })
+
+  it('capture 失败 → 埋点 invoke/failure（自吞）', async () => {
+    const capture = vi.fn().mockRejectedValue(new Error('network down'))
+    const metrics = new OctopMetrics()
+    createOctopCaptureMirror({ capture }, true, console.warn, metrics)!(rec({ id: 6 }))
+    await new Promise(resolve => setImmediate(resolve))
+
+    const s = metrics.snapshot().capture
+    expect(s.invoked).toBe(1)
+    expect(s.success).toBe(0)
+    expect(s.failure).toBe(1)
+  })
+
+  it('埋点计数抛异常 → 自吞，capture 主流程不反噬', async () => {
+    const capture = vi.fn().mockResolvedValue({ ok: true, deduped: false, result: {} })
+    const metrics = new OctopMetrics()
+    vi.spyOn(metrics, 'captureInvoke').mockImplementation(() => { throw new Error('metrics boom') })
+    expect(() => createOctopCaptureMirror({ capture }, true, console.warn, metrics)!(rec({ id: 7 }))).not.toThrow()
+    await new Promise(resolve => setImmediate(resolve))
+    expect(capture).toHaveBeenCalledTimes(1)
   })
 })

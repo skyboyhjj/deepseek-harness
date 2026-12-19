@@ -16,6 +16,7 @@
 import { OctopBridgeClient } from '@deepseek-ai/dsh-octop-bridge'
 import { createToolInvoker, type ToolExecutor } from '@deepseek-ai/dsh-octop-bridge-wiring'
 import type { MemRawMirror, MemRawMirrorRec } from './memory.ts'
+import { safeTick, type OctopMetrics } from './octop-metrics.ts'
 
 /** Octop 白名单（read+write 6 工具，与桥 TOOL_WHITELIST 值对齐；不给 review）。 */
 const OCTOP_WHITELIST = ['memory_search', 'memory_get', 'memory_raws', 'memory_candidates', 'memory_save', 'memory_capture'] as const
@@ -37,22 +38,29 @@ export function createOctopSharedMemory(tools: ToolExecutor): OctopBridgeClient 
  * @param octop - 已接好的桥（只需 capture 面）；B3b recall 增强复用同一桥。
  * @param enabled - 特性开关（octopEnabled），默认关。
  * @param log - 失败告警槽；缺省走 console.warn（superagent 无 logger 约定）。
+ * @param metrics - 观测埋点（P1）；未注入 = 不埋点，行为不变。
  * @returns 镜像回调；未启用时 undefined。
  */
 export function createOctopCaptureMirror(
   octop: Pick<OctopBridgeClient, 'capture'> | undefined,
   enabled: boolean,
   log: (message: string) => void = console.warn,
+  metrics?: OctopMetrics,
 ): MemRawMirror | undefined {
   if (octop === undefined || !enabled) return undefined
   return (rec: MemRawMirrorRec) => {
+    safeTick(() => metrics?.captureInvoke())
     void octop.capture(
       // 角色按出身映射：harness 自生 derived=assistant；外部导入 external=system。
       { id: `mem-raw:${rec.id}`, role: rec.origin === 'external' ? 'SYSTEM' : 'ASSISTANT', text: rec.body, timestamp: new Date().toISOString() },
       { id: rec.ticketId },
-    ).catch((err: unknown) => {
-      const reason = err instanceof Error ? err.message : String(err)
-      log(`[octop] capture mirror failed for mem-raw:${rec.id}: ${reason}`)
-    })
+    ).then(
+      () => safeTick(() => metrics?.captureSuccess()),
+      (err: unknown) => {
+        safeTick(() => metrics?.captureFailure())
+        const reason = err instanceof Error ? err.message : String(err)
+        log(`[octop] capture mirror failed for mem-raw:${rec.id}: ${reason}`)
+      },
+    )
   }
 }

@@ -6,11 +6,13 @@
  * @module @deepseek-ai/dsh-superagent
  */
 
+import { performance } from 'node:perf_hooks'
 import type { OctopBridgeClient } from '@deepseek-ai/dsh-octop-bridge'
 import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
 import { SourceAdapter, stripExternalRefs, stripStamp, type SourceMessage } from './source.ts'
 import { queryMem, recall, type MemDb } from './memory.ts'
+import { safeTick, type OctopMetrics } from './octop-metrics.ts'
 import type {
   AllowedScope,
   Assessment,
@@ -204,6 +206,8 @@ export interface RouterRecallOptions {
   readonly enabled?: boolean
   /** 硬超时（毫秒），默认 200。 */
   readonly timeoutMs?: number
+  /** 观测埋点（P1）；未注入 = 不埋点，行为不变。 */
+  readonly metrics?: OctopMetrics
 }
 
 /** 硬超时：ms 后 resolve undefined，供 Promise.race 降级用。 */
@@ -343,15 +347,27 @@ export class SuperagentRouter {
   private async sharedRecall(q: string): Promise<{ readonly origin: 'shared'; readonly body: string } | undefined> {
     const octop = this.recall?.octop
     if (octop === undefined || this.recall?.enabled !== true) return undefined
+    safeTick(() => this.recall?.metrics?.recallInvoke())
+    const start = performance.now()
     try {
       const hits = await Promise.race([
         octop.recall({ query: q, corpus: 'raw' }),
         recallTimeout(this.recall.timeoutMs ?? 200),
       ])
-      if (hits === undefined) return undefined
+      safeTick(() => this.recall?.metrics?.recallLatency(performance.now() - start))
+      if (hits === undefined) {
+        safeTick(() => this.recall?.metrics?.recallTimeout())
+        return undefined
+      }
       const body = hits.map(hit => hit.content).filter(content => content !== '').join('\n')
-      return body === '' ? undefined : { origin: 'shared', body }
+      if (body === '') {
+        safeTick(() => this.recall?.metrics?.recallMiss())
+        return undefined
+      }
+      safeTick(() => this.recall?.metrics?.recallHit())
+      return { origin: 'shared', body }
     } catch {
+      safeTick(() => this.recall?.metrics?.recallError())
       return undefined
     }
   }
