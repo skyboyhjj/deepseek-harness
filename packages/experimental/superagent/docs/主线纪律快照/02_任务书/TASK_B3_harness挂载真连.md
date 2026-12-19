@@ -85,39 +85,41 @@ return result
 
 让 harness **读路径**消费 Octop 共享记忆：本地 `queryMem` 仍是同步主体，Octop `bridge.recall` 作为增强，**分来源标注、不混排、不跨源比 score**。
 
-## B-§2 三个必答硬问题（任务书原版轻描成 best-effort，此处必须给机制）
+## B-§2 三个必答硬问题 + 三个前置探明（均已闭环）
+
+> **状态**：三个前置探明（挂载点 / 缓存维度 / async 涟漪）已全部跑完并回填，结论一致指向**回退 B（硬超时）**，A（预取+缓存）已否决。本节保留探明结论作为"为什么回退 B / 为什么是 4 函数中等刀"的证据链。
 
 ### 问题 1：同步 × 异步涟漪
-`recallNote(text, repo, chatId)` 现为**同步**，返回 `undefined | {origin, body}`；调用方 `routeExplicit` 门同步消费。`bridge.recall` 是 async。**不能简单加 await 把整条链改 async**（波及 router → routeExplicit → 上层）。
+`recallNote(text, repo, chatId)` 现为**同步**，返回 `undefined | {origin, body}`；调用方 `routeExplicit` 门同步消费。`bridge.recall` 是 async。
 
-**机制（推荐：预取 + 缓存，热路径不同步等网络）**：
-- 本地 `queryMem` 保持**同步主体**，热路径零延迟、行为不变。
-- Octop recall 走**异步预取**：在路由的前置阶段 fire `bridge.recall`，结果写入**短 TTL 缓存**。
-- `recallNote` **同步读缓存**：命中则作为 `origin:'shared'` 附加返回，未命中则只回本地。**热路径永不 await 网络**。
+**最终机制 = 硬超时（B 模型，已拍板）**：召回增强路径**局部 async**，对 `bridge.recall` 加**硬超时（200ms，可配）**，超时/失败只回本地。**禁止无超时同步等网络**。
 
-**备选（最小，若预取太重）**：recallNote 内对 bridge.recall 加**硬超时（如 200ms）**，超时/失败只回本地。简单，但慢 serve 下增强常丢失。→ 选 A 还是备选，见 §B-§6 待拍。
+~~预取 + 缓存（A 模型）~~ → **已探明否决**（见下方探明 1/2：挂不上触发点 + 缓存永不命中，双重空转）。
 
-### ⚠️ B3b 开工前必先探明（否则预取机制空转）
+### ✅ 三个前置探明结论（TRAE 已回填，2026-12-19）
 
-任务书给的「预取挂空闲/前置阶段」「缓存按 query 维度」是**方向性描述，不是可直接落地的实现**。superagent 真实结构有两个约束会让预取空转，**B3b 动手写代码前必须先探明这两点，敲定了预取机制才有意义**：
+**探明 1 · 挂载点 → 现实无「路由前置异步钩子」**
+- `route()` 同步（router.ts）；引擎生命周期钩子只有 `onTicketClosed` / `onApproved`（engine.ts `SuperagentEngineOptions`，**同步回调**，语义是「关闭/审批后」非「路由前」）。
+- 唯一异步点在 route **之后**：`harness.drain()`（→ `drainOutboxAsync`）、`daemon.runOnce()` 循环。→ 预取只能「上一轮结束后 fire 供下一轮」或「recallNote 首调 fire 供下次」，都是延迟命中模型，没有「本次路由就吃预取」的前置点。
 
-**探明 1：预取挂哪个生命周期点？**
-- 约束：`route()` 是**同步**的，**没有现成的「空闲钩子」**。「路由空闲/前置阶段 fire」在现实里没有直接对应点。
-- 要探：真实可挂的异步触发点是什么？候选——`drain`（若有）、上一轮 route 结束后的微任务、`recallNote` 首次调用时 fire（供下一次命中）、或 harness 层的 tick/空闲回调。**没有合适挂载点 → 预取无从触发 → 机制空转**。
-- 产出：确定 1 个真实存在的生命周期挂载点，写进实现；若无任何合适点，回退 B-§6 备选 B（硬超时同步等）。
+**探明 2 · 缓存维度 → 缓存永不被下一次 recall 命中（决定性）**
+- `recallNote` 只在 `routeExplicit`（fresh）调用；同一 thread 后续消息走 `routeSubscribed`（follow-up），**不调用 recallNote**（router.ts `route()`：`thread.subscribedTicketId !== undefined` 直接 `routeSubscribed`）。
+- 故「下一次 recall 命中缓存」机会趋近 0：同 thread 后续不 recall，跨 thread 的 `query = stripExternalRefs(text)` 又每次不同。且 Octop `bridge.recall({query, corpus})` 是按 query 语义检索，无「按 session/chat 预拉」接口语义。
+- → **无论按 query 还是 thread/chat 缓存都是白预取**。综合探明 1+2：A 双重空转，回退 B。
 
-**探明 2：缓存按什么维度？（按 query 维度大概率白预取）**
-- 约束：`query = stripExternalRefs(text)` **每次请求几乎都不同**（自然语言问句），**按 query 维度缓存命中率趋近 0** → 预取几乎永远不被自己命中 = 白预取。
-- 要探：缓存 key 用什么维度才有实际命中？候选——`threadId` / `sessionId` / `chatId`（同一会话多轮复用）、或 query 的**语义归一化/实体抽取**后的粗粒度 key、或"最近 N 条共享记忆"这种与 query 弱绑定的缓存。
-- 产出：确定一个命中率可接受的缓存维度。**若最终维度与 query 无关（如按 thread），则"预取"实际是"按会话预拉共享记忆"，机制语义要相应改写**，不能再叫"按 query 预取"。
+**探明 3 · async 涟漪真实边界（B 的真硬骨头）**
+- 上层**本就是 async**：`daemon.runOnce()`（daemon.ts:77）/ `acceptance.runAcceptance()`（acceptance.ts:157）均 async，`handleMessage` 在其内部被同步调用。→ 上层零「同步改 async」，只在调用处加 `await`。
+- 但中间 4 个函数**是同步的**，被 `routeExplicit` 的 async 逐级逼成 async：`recallNote`(router.ts:303) → `routeExplicit`(router.ts:311) → `route`(router.ts:268) → `handleMessage`(harness.ts:114)。
+- 测试改动面是**纯机械加 await**：router.spec ~15 处、harness.spec 5、three-act 4、acceptance 2、redteam `dsh-real-adapter.ts` 1（共 ~27 处，只补 `await`，不碰断言）。
+- **刀型判定**：B = 「4 函数 async 化 + 2 上层调用点 await + 测试机械 await + 契约扩展 + 200ms 硬超时」的**中等刀**（非 2 函数小刀，非大范围 async 重构）。改动同质机械，可一刀合；**本任务书采更稳的拆两刀（B3b-i / B3b-ii），见 §B-§8**。
 
-> 这两个探明点是 B3b 的**前置门槛**：不敲定，预取代码写出来也是空转（挂不上触发点 / 缓存永不命中）。TRAE 开工第一步是探这两点、把结论回填 B-§2 与 B-§6，再写实现。若探明后确认预取在当前同步架构下落地成本过高，**正当回退 B-§6 备选 B（硬超时）**，不硬凑预取。
+### 问题 2：热路径延迟（已订正：recall 每 thread 只跑一次）
+**订正**：`recallNote` 不是「每次路由都跑」——它只在 fresh（每 thread 首条消息）跑一次，同一 thread 后续走 `routeSubscribed` 不 recall（router.ts `route()`：`subscribedTicketId !== undefined` 直接 `routeSubscribed`）。
+- **正面后果**：硬超时 200ms 的代价是「每 thread 首条消息最多多等 200ms」，不是「每条消息都卡」——消解了「热路径常驻延迟」顾虑，B 比原写的 B 安全得多。
+- 仍**禁止**无超时同步等网络（慢/挂 serve 会拖慢首条消息）。best-effort 解决「失败不抛」，硬超时解决「慢」。
 
-### 问题 2：热路径延迟
-`recallNote` 每次路由都跑。**禁止**在热路径同步等网络——慢/挂的 serve 会拖慢每次路由。best-effort 只解决"失败不抛"，不解决"慢"。预取+缓存机制从根上隔离延迟（读缓存是内存操作）。
-
-### 问题 3：返回形状改契约
-现返回单个 `{origin, body}`。"本地命中 + 共享命中都返回、分来源不混排" → 契约需扩展为：
+### 问题 3：返回形状改契约（B3b-i 落地）
+现返回单个 `{origin, body}`。"本地命中 + 共享命中都返回、分来源不混排" → 契约扩展为：
 ```ts
 // 现：{ origin: 'derived', body } | undefined
 // B3b：
@@ -126,53 +128,92 @@ type RecallResult = {
   shared?: { origin: 'shared'; body: string }     // Octop 共享增强
 }
 ```
-- **这是显式改契约 + 改消费方**（routeExplicit 门要能同时吃 local + shared，按来源分别渲染，不混排）。禁止 TRAE 偷偷改形状而不改消费方。
+- **显式改契约 + 改消费方**（routeExplicit 门同时吃 local + shared，按来源分别渲染，不混排）。禁止偷偷改形状而不改消费方。
+- **B3b-i 中 `shared` 恒为 undefined**（契约先就位、行为零变化）；**B3b-ii 才真正填 `shared`**。
 - 消费方渲染：local 与 shared 分区展示，**不合并、不跨源比 score**。
 
-## B-§3 挂载点（recall）
+## B-§3 拆两刀：B3b-i（骨架）→ B3b-ii（通电）
 
-**位置**：`router.ts` `recallNote`（`routeExplicit` 门注入处）。
-- 保留本地 `queryMem` 同步主体逻辑不动。
-- 新增：读 Octop 预取缓存 → 有则填 `shared` 字段。
-- 预取触发点：路由前置/空闲钩子发起 `bridge.recall`（不阻塞当前路由，供下一次或并行消费）。
+> **为什么拆两刀**：async 化有「静默陷阱」——同步函数改 async 后，漏加 `await` 的调用点不报错，只把返回值悄悄变成 `Promise`，运行时才炸（~27 处机械 await，漏 1 处即幽灵 bug）。拆刀把「高风险 async 涟漪」关进第一刀（**行为零变化**硬验收），第二刀只接线、可干净回滚。详见 §B-§8。
+
+### B3b-i · async 骨架（shared 恒空，行为零变化）— 先合
+
+**目标**：纯重构。把 async 涟漪和契约扩展先落地，但**不接 bridge.recall**，`shared` 恒为 `undefined`。合入后 harness 读路径**仍是纯本地**，只是「结构上准备好接 Octop」。
+
+**改动面**：
+- 契约扩展为 `{ local?, shared? }`（问题 3），但 `shared` 永不填。
+- 4 函数 async 化：`recallNote` → `routeExplicit` → `route` → `handleMessage`（均 router.ts/harness.ts）。
+- 上层 2 处调用点加 `await`：`daemon.runOnce`、`acceptance.runAcceptance`（本就 async，只加 await）。
+- 测试 ~27 处**机械加 await**（router.spec ~15 / harness.spec 5 / three-act 4 / acceptance 2 / redteam dsh-real-adapter 1），不碰断言逻辑。
+
+**验收铁标准（关住静默陷阱的硬笼子）**：
+- **改前全绿 → 改后全绿，行为完全一致**（shared 恒 undefined，消费方走 local-only 分支）。
+- **全量 tsc + 全量测试**（非定向）——幽灵 bug 藏在「没改到的调用点」，只跑改动文件会漏。
+- tsc 必须过（返回类型从同步值变 Promise，类型变化要全覆盖）。
+
+**口径**：B3b-i 绿 = async 骨架就位 + 契约就位，但**读路径行为零变化**。这一刀若引入幽灵 bug，「行为零变化」标准会把它照出来。
+
+### B3b-ii · 接 bridge.recall + 200ms（真正通电读）— 后合
+
+**目标**：在 B3b-i 骨架上，真正填 `shared`——让读路径消费 Octop 共享记忆。
+
+**改动面**：
+- `recallNote` 内填 `shared`：调 `bridge.recall({query, corpus})` + `Promise.race` **200ms 硬超时** + 失败/超时降级只回 local。
+- 消费方（routeExplicit 门）加 `shared` 分区渲染，与 local 分来源展示、不混排、不跨源比 score。
+- 新增 recall 独立子开关 `octop.recall.enabled`（默认关），允许「只镜像(capture)不增强(recall)」组合。
+
+**挂载点**：`router.ts` `recallNote`（routeExplicit 门）。本地 `queryMem` 同步主体不动；`bridge.recall` 走 async + 超时。
+
+**验收（真连 recall 闭环）**：
+- `routeExplicit` 门注入时：本地命中（origin:derived）+ Octop 共享命中（origin:shared）**分来源返回**，不混排。
+- **降级**：Octop 不可用 / 超时 → 本地召回照常，不抛、不拖垮、首条消息最多多等 200ms。
+- **开关关**：`octop.recall.enabled=false` → 只回本地，行为=现在。
+- **延迟**：慢 serve（人为注入延迟）下，本地路由延迟不超 200ms 上限（硬超时隔离验证）。
+- **save C5 复验**：真连环境顺带复验 `bridge.save` 四判据（nodeId / atom 召回 / 限定保留 / 不幂等），smoke 级，不抢主线。
+
+**回滚边界**：B3b-ii 出问题 → 只退第二刀，B3b-i 的 async 骨架不动。这是拆刀相对一刀的核心收益。
+
+**口径**：B3b-ii 绿 = 生产读路径真实消费 Octop + 本地主/共享增强编排闭环。这是「焊上读取」的证据。
 
 ## B-§4 harness 接线
 
 - 复用 B3a 注入的 `octop?` + `octopEnabled` 开关（同一套，不重复造）。
-- recall 增强可再加独立子开关 `octop.recall.enabled`（默认关），允许"只镜像不增强"的组合。
+- recall 增强在 B3b-ii 加独立子开关 `octop.recall.enabled`（默认关），允许「只镜像不增强」组合。
 - 未注入 / 开关关 → recallNote 行为=现在（只回本地单条）。
 
-## B-§5 验收（B3b 主验层：真连 recall 闭环）
+## B-§5 验收门（两刀通用）
 
-**门**：tsc + build/Pack×2 + node 24 + 单测全绿 + coverage 不降（预取/缓存命中/超时降级/开关组合均需补测）。
+**门**：tsc + build/Pack×2 + node 24 + 单测全绿 + coverage 不降。
+- **B3b-i**：全量 tsc + 全量测试（行为零变化）。
+- **B3b-ii**：补测超时降级 / 开关组合 / 分来源渲染 + 真连 recall 闭环 + save C5 复验。
 
-**真连闭环（recall）**：
-- `routeExplicit` 门注入时：本地命中（origin:derived）+ Octop 共享命中（origin:shared）**分来源返回**，不混排。
-- **降级**：Octop 不可用 / 预取超时 → 本地召回照常，不抛、不拖垮、热路径无感。
-- **开关关**：recall 子开关关 → 只回本地，行为=现在。
-- **延迟**：慢 serve 下（人为注入延迟）本地路由延迟不随之上升（预取+缓存隔离验证）。
-- **save C5 复验**：真连环境顺带复验 `bridge.save` 四判据（nodeId / atom 召回 / 限定保留 / 不幂等），smoke 级，不抢主线。
+## B-§6 已拍板（不再留白）
 
-**口径**：B3b 绿 = harness 生产读路径真实消费 Octop + 本地主/共享增强编排闭环 + 契约扩展与消费方同步改。这是"焊上读取"的证据。
-
-## B-§6 待拍
-
-**召回并发模型**：
-- **A. 预取 + 缓存**（推荐）：热路径不等网络，体验好，稍复杂。
-- **B. 硬超时同步等**（最小）：简单，慢 serve 下增强常超时丢失。
-
-（默认按 A 设计；若 TRAE 评估预取成本过高，回退 B，但必须带硬超时，禁止无超时同步等网络。）
-
-**预取落地的两个必探明项（见 B-§2，A 模型成立的前提）**：
-- **挂载点**：预取 fire 在哪个真实生命周期点（`route()` 同步、无现成空闲钩子；候选 drain / 上一轮结束后微任务 / recallNote 首调 fire 供下次）。无合适点 → 回退 B。
-- **缓存维度**：key 用什么维度才有命中（`stripExternalRefs(text)` 每次几乎不同，按 query 缓存命中率趋近 0；候选 threadId/sessionId/chatId 或语义归一化粗 key）。若维度与 query 无关，机制语义改写为"按会话预拉共享记忆"。
-
-> 这两项是 A 模型的**前置门槛**，不是并发模型之外的独立议题——A 能不能成立取决于它们。探明结论回填 B-§2 / B-§6 后再写实现。
+| 项 | 结论 | 依据 |
+|---|---|---|
+| 召回并发模型 | **B（硬超时）**，A 已否决 | 探明 1+2：A 双重空转 |
+| 硬超时数值 | **200ms**，配置项 `octop.recall.timeoutMs`（可配） | recall 每 thread 只跑一次，200ms 是首条消息一次性上限 |
+| recall 开关 | 独立子开关 `octop.recall.enabled`（默认关） | 允许只镜像不增强 |
+| 刀型 | **拆两刀** B3b-i / B3b-ii | async 静默陷阱，见 §B-§8 |
 
 ## B-§7 commit
 
-- 建议分层：契约扩展(1) + 预取缓存机制(1) + 挂载消费方(1) + 真连验收记录(1)。
-- 走 PR（base super-agent），merge commit 不 squash。
+- **B3b-i**：1 个 commit `refactor(superagent): recall 读路径 async 骨架 + 契约扩展（shared 恒空，行为零变化）`。
+- **B3b-ii**：1 个 commit `feat(superagent): recall 增强接 bridge.recall + 200ms 超时（特性开关默认关）`。
+- 各走 PR（base super-agent），merge commit 不 squash。
+
+## B-§8 刀型决策记录（为什么拆两刀而非一刀）
+
+**背景**：B（硬超时）改动面 = 4 函数 async 化 + 2 上层 await + ~27 处测试机械 await + 契约扩展 + 200ms 超时。改动同质机械，理论可一刀合。
+
+**决策：拆两刀（B3b-i 骨架 / B3b-ii 通电）**。理由：
+1. **async 静默陷阱**：同步函数改 async 后漏加 await 不报错，只把返回值悄悄变 Promise，运行时才炸。~27 处机械 await 漏 1 处即幽灵 bug。
+2. **隔离高风险改动**：把「广而机械的 async 涟漪」关进 B3b-i，用「行为零变化 + 全量测试」硬验收照出幽灵 bug；B3b-ii 只接线，出问题干净回滚、骨架不动。
+3. **review 清晰**：一刀合会让 reviewer 分不清「必要机械重构」与「改变行为的接线」，回滚也只能整刀回滚。
+
+**一刀（A'）何时可选**：若有明确「必须快速合入」时间压力，且接受「接线要回滚时 async 骨架得跟着回滚」，可退化为 B3b-i + B3b-ii 合一把合。默认走拆两刀。
+
+**裁决人 / 日期**：用户拍板拆两刀，2026-12-19。
 
 ---
 
@@ -180,9 +221,11 @@ type RecallResult = {
 
 **顺序**：
 ```
-B3a（capture 镜像，低风险）→ 合入（默认关）→ 验证镜像真连
+B3a（capture 镜像，低风险）→ 合入（默认关）→ 验证镜像真连  ✅ 已合（9fab2edc82）
    ↓（B3a 稳定后）
-B3b（recall 增强，硬骨头）→ 拍并发模型(A/B) → 契约扩展 → 预取缓存 → 挂载 → 真连验收 → 合入（默认关）
+B3b-i（recall async 骨架，shared 恒空，行为零变化）→ 全量 tsc+测试绿 → 合入  ✅ 已合（45bbaea0a8）
+   ↓
+B3b-ii（接 bridge.recall + 200ms 超时，特性开关默认关）→ 真连验收 → 合入
    ↓（两刀都合、都验证后）
 开特性开关通电（显式启用）
 ```
