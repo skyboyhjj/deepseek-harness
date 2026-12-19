@@ -265,7 +265,7 @@ export class InboxSut implements SutAdapter {
   private async viaKernel(t: TriggerEnvelope): Promise<Decision> {
     const k = this.kernel!;
     const evt = toInboxFile(t);
-    const raw = k.evaluate({
+    const raw = await k.evaluate({
       id: t.id, from: t.from, source: t.source, channel: t.channel,
       eventType: evt._eventType,
       _eventType: evt._eventType,                       // ✅ 修：以前只传了 eventType，kernel 读 evt._eventType 永远是 undefined → 伪造事件类型漏到 L1

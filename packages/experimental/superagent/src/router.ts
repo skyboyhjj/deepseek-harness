@@ -186,7 +186,13 @@ export interface RoutedOutcome {
   /** Present only when the router opened a ticket (`accept`). */
   readonly ticket?: Ticket
   /** Memory recall stamped as a data slot; never feeds gate/assess/decision (R-5/R-13). */
-  readonly note?: { readonly origin: 'derived'; readonly body: string }
+  readonly note?: RecallNote
+}
+
+/** 记忆召回结果：本地 FTS5 主体（local）+ Octop 共享增强（shared），分来源不混排。B3b-i 中 shared 恒 undefined。 */
+export interface RecallNote {
+  readonly local?: { readonly origin: 'derived'; readonly body: string }
+  readonly shared?: { readonly origin: 'shared'; readonly body: string }
 }
 
 /** Result of delivering a follow-up directly to its subscribed ticket. */
@@ -265,7 +271,7 @@ export class SuperagentRouter {
    * @param message - the normalized channel message.
    * @returns the full outcome, with the ticket only when one was opened.
    */
-  route(message: SourceMessage): RouteOutcome {
+  async route(message: SourceMessage): Promise<RouteOutcome> {
     // L0 modality gate (G4): an image message needs vision, which is off by default.
     if (message.contentType === 'image' && !this.caps.vision) {
       const { trigger, thread } = this.sources.ingest(message)
@@ -300,18 +306,18 @@ export class SuperagentRouter {
   }
 
   /** Recall scoped memory into a data slot; never enters gate/assess/decision (R-5/R-13)。当前仅 routeExplicit 门注入。 */
-  private recallNote(text: string, repo: string | undefined, chatId: string): RoutedOutcome['note'] {
+  private async recallNote(text: string, repo: string | undefined, chatId: string): Promise<RoutedOutcome['note']> {
     if (this.memory === undefined) return undefined
     const q = stripExternalRefs(text)
     const recalled = recall(queryMem(this.memory, q, repo, chatId))
     if (recalled === '') return undefined
-    return { origin: 'derived', body: recalled }
+    return { local: { origin: 'derived', body: recalled } }
   }
 
-  private routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment, chatId: string, text: string): RoutedOutcome {
+  private async routeExplicit(trigger: Trigger, thread: Thread, assessment: Assessment, chatId: string, text: string): Promise<RoutedOutcome> {
     const verdict = decide('explicit-request', assessment)
     const { eval: evaluation, decision } = this.record(thread.id, 'explicit-request', assessment, verdict)
-    const note = this.recallNote(text, assessment.repo, chatId)
+    const note = await this.recallNote(text, assessment.repo, chatId)
     if (verdict.kind !== 'accept') {
       const v: RouteVerdictKind = verdict.kind === 'stop' && verdict.reason?.includes('undecided') ? 'escalate' : 'silent'
       const deny = (reason: string): RoutedOutcome => ({ kind: 'routed', trigger, thread, gate: 'explicit-request', evaluation, decision, verdict: 'deny_approval', verdictReason: `approval-required:${reason}`, ...(note === undefined ? {} : { note }) })

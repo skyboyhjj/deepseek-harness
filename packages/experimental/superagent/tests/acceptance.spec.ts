@@ -97,11 +97,11 @@ describe('SuperagentHarness.restore (breakpoint)', () => {
     const messages = syntheticMessages({ noiseCount: 0, workRequestCount: 2, followUpCount: 0, outOfScopeCount: 0 })
     const harness = new SuperagentHarness()
 
-    harness.handleMessage(messages[0]!)
+    await harness.handleMessage(messages[0]!)
     await harness.drain()
     expect(harness.replies).toHaveLength(1)
 
-    harness.handleMessage(messages[1]!)
+    await harness.handleMessage(messages[1]!)
     expect(harness.snapshot().pendingOutbox).toHaveLength(2)
 
     const restored = SuperagentHarness.restore(deserializeSnapshot(serializeSnapshot(harness.snapshot())))

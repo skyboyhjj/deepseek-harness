@@ -250,7 +250,7 @@ describe('SuperagentEngine additions', () => {
 describe('SuperagentHarness end-to-end', () => {
   it('runs the closed loop: group message → ticket → execute → reply', async () => {
     const harness = new SuperagentHarness()
-    const outcome = harness.handleMessage(groupMessage())
+    const outcome = await harness.handleMessage(groupMessage())
 
     expect(outcome.kind).toBe('routed')
     if (outcome.kind !== 'routed') throw new Error('expected a routed outcome')
@@ -274,7 +274,7 @@ describe('SuperagentHarness end-to-end', () => {
 
   it('leaves a filtered-out message with no ticket or reply', async () => {
     const harness = new SuperagentHarness()
-    const outcome = harness.handleMessage(groupMessage({ self: true }))
+    const outcome = await harness.handleMessage(groupMessage({ self: true }))
 
     expect(outcome.kind).toBe('routed')
     if (outcome.kind !== 'routed') throw new Error('expected a routed outcome')
@@ -299,7 +299,7 @@ describe('SuperagentHarness end-to-end', () => {
       reservedWakeSlots: 1,
     })
 
-    const outcome = harness.handleMessage(groupMessage())
+    const outcome = await harness.handleMessage(groupMessage())
     if (outcome.kind !== 'routed') throw new Error('expected a routed outcome')
     await harness.drain()
 
@@ -311,11 +311,11 @@ describe('SuperagentHarness end-to-end', () => {
 
   it('runs a follow-up direct delivery as a reserved wake round', async () => {
     const harness = new SuperagentHarness()
-    harness.handleMessage(groupMessage({ threadId: 'omt_9' }))
+    await harness.handleMessage(groupMessage({ threadId: 'omt_9' }))
     await harness.drain()
     expect(harness.replies).toHaveLength(1)
 
-    const follow = harness.handleMessage(groupMessage({ messageId: 'om_2', threadId: 'omt_9', text: '继续，把结论也加上' }))
+    const follow = await harness.handleMessage(groupMessage({ messageId: 'om_2', threadId: 'omt_9', text: '继续，把结论也加上' }))
     expect(follow.kind).toBe('direct')
 
     await harness.drain()

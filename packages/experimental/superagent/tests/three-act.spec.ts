@@ -20,14 +20,14 @@ describe('三幕实测（方案 B：确定性真实解答）', () => {
     const harness = new SuperagentHarness({ worker: new CoursewareWorker() })
 
     // 幕 1：两条寒暄 → 静默忽略，不立项
-    const greet1 = harness.handleMessage(message({ messageId: 'om_1', text: '你好' }))
-    const greet2 = harness.handleMessage(message({ messageId: 'om_2', text: '在吗' }))
+    const greet1 = await harness.handleMessage(message({ messageId: 'om_1', text: '你好' }))
+    const greet2 = await harness.handleMessage(message({ messageId: 'om_2', text: '在吗' }))
     expect(greet1.kind).toBe('routed')
     expect(greet2.kind).toBe('routed')
     expect(harness.snapshot().tickets).toHaveLength(0)
 
     // 幕 2：「第一性原理是怎么一回事」→ 立项 + 三层解答回执
-    const act2 = harness.handleMessage(message({ messageId: 'om_3', threadId: 'topic-1', text: '第一性原理是怎么一回事' }))
+    const act2 = await harness.handleMessage(message({ messageId: 'om_3', threadId: 'topic-1', text: '第一性原理是怎么一回事' }))
     expect(act2.kind).toBe('routed')
     expect(act2.ticket).toBeDefined()
     await harness.drain()
@@ -39,7 +39,7 @@ describe('三幕实测（方案 B：确定性真实解答）', () => {
     const evalsBefore = harness.snapshot().evals.length
 
     // 幕 3：原话题跟帖「带我从第一课开始」→ 直通续讲，无新评估、无新工单
-    const act3 = harness.handleMessage(message({ messageId: 'om_4', threadId: 'topic-1', text: '带我从第一课开始' }))
+    const act3 = await harness.handleMessage(message({ messageId: 'om_4', threadId: 'topic-1', text: '带我从第一课开始' }))
     expect(act3.kind).toBe('direct')
     await harness.drain()
     expect(harness.snapshot().tickets).toHaveLength(1)

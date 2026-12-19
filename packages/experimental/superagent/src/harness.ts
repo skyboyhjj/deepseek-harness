@@ -111,8 +111,8 @@ export class SuperagentHarness {
    * @param message - the normalized channel message.
    * @returns the routing outcome.
    */
-  handleMessage(message: SourceMessage): RouteOutcome {
-    const outcome = this.router.route(message)
+  async handleMessage(message: SourceMessage): Promise<RouteOutcome> {
+    const outcome = await this.router.route(message)
     this.destinations.set(outcome.thread.id, message.destination)
     if (outcome.kind === 'routed' && outcome.ticket !== undefined) {
       this.session.dispatchAssignment(outcome.ticket.id, message.text)
