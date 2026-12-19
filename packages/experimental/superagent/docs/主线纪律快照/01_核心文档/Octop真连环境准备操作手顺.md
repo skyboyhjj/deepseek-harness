@@ -109,16 +109,79 @@ insertMemRaw(db, { ticketId, origin: 'derived', body, channel: 'oc_group' })   /
 await harness.handleMessage({ ...message, text: body, addressed: true })       // 读 → recall
 ```
 
-## 7. A-full 真 DSH 集成（P0 硬闸门，未验）
+## 7. A-full 真 DSH 集成（✅ 已验 2026-12-19，读写闭环成立）
 
-B 层用「手写 invoker」替代了「ctx.tools → wiring」前半段。A-full 需真 DSH 环境：
+A-full 走真 wiring：`mcp-client` 插件 → 真 `ctx.tools` → `wiring createToolInvoker` → `bridge`。已真 boot 跑通四步：capture 写 `success=1` + recall 读 `hit=1` 含标记串 + 开关关 `shared undefined` + 超时降级不反噬。
 
-1. `cordis.octop.yml`：`mcp-client` 插件连 serve（参考 `packages/experimental/octop-bridge/cordis.octop.yml.example`，token 走 `${OCTOP_TOKEN}` 环境变量），注册 `mcp__octop-memory__*` 到 ctx.tools。
-2. DSH Loader 跑 cordis → 拿真 `ctx.tools`（`ToolsService`）。
-3. `createOctopSharedMemory(ctx.tools)`（superagent `octop-shared-memory.ts`）→ `OctopBridgeClient`（内部走 `createToolInvoker` → `ctx.tools.execute(batch)`）。
-4. 注入 `SuperagentHarness` 开两开关，四步闭环验证。
+**完整可复用流程**（验证插件 + overlay + dsh CLI 真 boot）：
 
-与 B 层的唯一差异：invoker 由 `ctx.tools.execute(batch)` 提供（走 pipeline），不是手写 HTTP。
+① 起 serve + space + token（§1-§4）。
+
+② 验证插件 `scripts/p0-a-full-verify.ts`（临时，跑完删）。三个关键点：
+- `export const inject = ['tools']`（否则 `cannot get property "tools" without inject`）。
+- `apply` 里 `void run()`，**不能** `async apply` 里直接 `await loader.await()`（死锁 `unsettled top-level await`）。
+- `run` 里先 `await ctx.get('loader')?.await()` 等所有插件（含 mcp-client）mount 完，再 `createOctopSharedMemory(ctx.tools)` 跑四步，最后 `ctx.get('appExit')?.(code)` 退出。
+
+```ts
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-tools'
+import { createOctopSharedMemory } from '../src/octop-shared-memory.ts'
+import { SuperagentHarness } from '../src/harness.ts'
+import { openMemDb, insertMemRaw } from '../src/memory.ts'
+
+export const name = 'p0-a-full-verify'
+export const inject = ['tools']
+
+export function apply(ctx: Context): void {
+  void run(ctx).catch(e => { console.error(e); ctx.get('appExit')?.(1) })
+}
+
+async function run(ctx: Context): Promise<void> {
+  await ctx.get('loader')?.await()
+  const bridge = createOctopSharedMemory(ctx.tools)
+  const body = `请帮我整理 ${marker} 会议纪要并输出成 Markdown`
+  const harness = new SuperagentHarness({ memory: openMemDb(':memory:'), octop: bridge,
+    octopEnabled: true, octopRecallEnabled: true, octopRecallTimeoutMs: 200 })
+  insertMemRaw(harness.memory, { ticketId: 't', origin: 'derived', body, channel: 'oc_group' })  // 写
+  await sleep(1500)                                                                                 // 等 fire-and-forget capture
+  const out = await harness.handleMessage({ /* message, text: body, addressed: true */ })          // 读
+  // 判据：out.note.shared 含 marker；开关关 → shared undefined；timeoutMs:1 → 降级不反噬
+  ctx.get('appExit')?.(pass ? 0 : 1)
+}
+```
+
+③ overlay.yml（与验证插件同目录，name 用 `./p0-a-full-verify.ts`）：
+
+```yaml
+- id: headless-runner
+  disabled: true
+- insert:
+    - id: octop-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        transport: streamable-http
+        serverName: octop-memory
+        url: !!js process.env.OCTOP_SERVE_URL
+        failOnStartupError: true
+        headers:
+          Authorization: !!js "`Bearer ${process.env.OCTOP_TOKEN}`"
+    - id: p0-a-full-verify
+      name: './p0-a-full-verify.ts'
+```
+
+④ 真 boot：
+
+```bash
+DSH_HOME=/tmp/dsh-afull OCTOP_TOKEN=omcp_... OCTOP_SERVE_URL=http://127.0.0.1:8790/mcp/ \
+  node --import tsx/esm apps/cli/src/bin.ts --profile headless --patch overlay.yml "verify"
+```
+
+**三个关键踩坑（实测）**：
+1. **环境变量展开用 `!!js process.env.X`，不是 `${X}`**——cordis 不展开 `${OCTOP_SERVE_URL}`，url 变字面量 → mcp-client `TypeError: Invalid URL`；且默认 `failOnStartupError=false` 会吞掉连接失败，静默无工具注册（`unknown tool` 在 wiring 层才暴露）。加 `failOnStartupError: true` 让连接失败 fail loud。
+2. **`ctx.tools` 需 `inject = ['tools']`**——否则 `cannot get property "tools" without inject`。
+3. **`loader.await()` 不能直接在 apply 里 await**——死锁（`unsettled top-level await`，EXIT=13）；照 headless-runner：`apply 里 void run()` + `run 里 await loader`。
+
+**分支注意**：A-full 复验需在含 P1 埋点代码（`getOctopMetrics`）的分支跑（如 `feat/superagent-octop-metrics`），否则 harness 无该方法。
 
 ## 8. 清理（跑完必做）
 
