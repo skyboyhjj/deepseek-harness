@@ -49,7 +49,7 @@
 | ID | 规范条 | 规范要求 | 代码实测 | 状态 | 处置建议 |
 | --- | --- | --- | --- | --- | --- |
 | A11 | §7.6 | 两级：trusted / untrusted | 四档：`local-verified / trusted-import / trusted-external / untrusted-import`（manifest.ts:28-31）；import 产出三档 `ImportTrust` | 🟠 | 规范吸收 `trusted-external`（外仓）与 `local-verified`（本地默认） |
-| A12 | V11 | 验签失败/未知 key 不拒包 → 强制降级 adopt+封顶 | **已修（PR #38 @ `4fe5048e47`）**：① 规范统一为「签错/摘要不符 → 拒收（FailClosed）；无签/未知 key/锚非 active（含 revoked/superseded）/issuer 不白名单/公钥缺 → 降级 untrusted 封顶 0.4」（v14 V11/V11-R/§7.2/§7.6/§8、v17 §5.4 已回写）；② 代码：`verifyTrust` 返 `VerifyResult{trust, reason?}`，self 与跨仓签错一律 `throw FailClosed('bad-signature')`（跨仓由降提拒），digest 不符先于验签拒；`DowngradeReason = unsigned \| unknown-key`（unknown-key 含未知/非 active/revoked/superseded）；③ `ImportReport.downgraded?{verifyReason?, scopeDowngraded, entries}` 承载降级侧（merge 缺 scope 第五源可并存；全 skip 时 entries:0）；`provenance.ts` 零改动；④ 拒收/降级分布统计挂账 A30(doctor) | ✅ | 已闭环；计数/分布挂账 A30 |
+| A12 | V11 | 验签失败/未知 key 不拒包 → 强制降级 adopt+封顶 | **已修（PR #38 @ `4fe5048e47`）**：① 规范统一为「签错/摘要不符 → 拒收（FailClosed）；无签/未知 key/锚非 active（含 revoked/superseded）/issuer 不白名单/公钥缺 → 降级 untrusted 封顶 0.4」（v14 V11/V11-R/§7.2/§7.6/§8、v17 §5.4 已回写）；② 代码：`verifyTrust` 返 `VerifyResult{trust, reason?}`，self 与跨仓签错一律 `throw FailClosed('bad-signature')`（跨仓由降提拒），digest 不符先于验签拒；`DowngradeReason = unsigned \| unknown-key`（unknown-key 含未知/非 active/revoked/superseded）；③ `ImportReport.downgraded?{verifyReason?, scopeDowngraded, entries}` 承载降级侧（merge 缺 scope 第五源可并存；全 skip 时 entries:0）；`provenance.ts` 零改动；④ 拒收/降级分布统计已由 A30 诊断面承接（PR #40 @ `47ef6c18`） | ✅ | 已闭环；分布由 A30 承接 |
 | A13 | §7.2 | 验签顺序：先 canonical→验签名→再比 digest（顺序钉死，反了合法包被降级） | 代码顺序相反：**先 digest 比对**（不符直接抛）→ 再无签/查锚 → 验签（keys.ts:94-111）；digest 验的是 `payloadRaw` 原始字节 ✅ | 🟠 | 两边都是 Fail-Closed 但错误码不同；建议规范采纳实现顺序（先完整性后身份） |
 | A14 | §7.4 | canonical JSON = 递归键字典序 + 去空白 + 签名自身排除 | `canonicalSignedFields` 仅按 `signedFields` 顶层键排序后 `JSON.stringify`（keys.ts:78-83），无递归排序、无统一转义层；`sourceSignature` 不在 signedFields 内自然不自指 | 🟠 | 跨实现验签真会互不认，须统一 canonicalization 并加跨实现向量测试 |
 | A15 | §3.3 / §7.1 | `signedFields` 必含 `payload_digest`，否则视同无签 | 代码不校验 `signedFields` 内容；缺省为 `[]`，`canonicalSignedFields` 输出 `"{}"`（keys.ts:81） | 🔴 | 补「signedFields 必含 payloadDigest」断言或规范删该硬要求 |
@@ -80,9 +80,9 @@
 
 | ID | 规范条 | 规范要求 | 代码实测 | 状态 | 处置建议 |
 | --- | --- | --- | --- | --- | --- |
-| A28 | §6.3 | 投影输出：untrusted 标 `[unverified-import]`、永不与本地 verified 同权排序；每条带 `provenance_reason` 六值之一 | **已修（PR #36 @ `c050ae6b8f`）**：① `queryMem` SQL 信度门 `>=`→`>`，并增 NULL-safe `AND (m.trust IS NULL OR m.trust <> 'untrusted-import')`（memory.ts:162-163）→ untrusted 不再进应用内 recall（硬隔离是 load-bearing：env `MEM_L1A_MIN_CONFIDENCE` 下调后只有 trust 行挡得住）；② 新建 `src/portable/provenance.ts` 六值判序 `provenanceOf`（tombstoned→trust→scope→budget→capped→verified；仅 `verified`/`untrusted-source` 有生产者，其余四值预留），`export.ts:75-76` 改调它，`[unverified-import]` 仍仅导出侧、应用内文本不加标签；③ 测试：`g0-projection.spec.ts` 真链隔离/硬隔离反证/跨 repo scope，`portable.spec.ts` 判序单测 + `INV-3` 更新；④ 被挡 untrusted 计数与 `byReason` 分布挂账 A30(doctor) | ✅ | 已闭环；计数/byReason 待 A30(doctor) 有消费者时落（见 A30） |
+| A28 | §6.3 | 投影输出：untrusted 标 `[unverified-import]`、永不与本地 verified 同权排序；每条带 `provenance_reason` 六值之一 | **已修（PR #36 @ `c050ae6b8f`）**：① `queryMem` SQL 信度门 `>=`→`>`，并增 NULL-safe `AND (m.trust IS NULL OR m.trust <> 'untrusted-import')`（memory.ts:162-163）→ untrusted 不再进应用内 recall（硬隔离是 load-bearing：env `MEM_L1A_MIN_CONFIDENCE` 下调后只有 trust 行挡得住）；② 新建 `src/portable/provenance.ts` 六值判序 `provenanceOf`（tombstoned→trust→scope→budget→capped→verified；仅 `verified`/`untrusted-source` 有生产者，其余四值预留），`export.ts:75-76` 改调它，`[unverified-import]` 仍仅导出侧、应用内文本不加标签；③ 测试：`g0-projection.spec.ts` 真链隔离/硬隔离反证/跨 repo scope，`portable.spec.ts` 判序单测 + `INV-3` 更新；④ 被挡 untrusted 计数仍挂 A30.5（PR #40 已建诊断面，recall 通道 `deferred/null` = 生产者存在但本单未接计数，≠ 未接线/静默归零）；A12 拒收/降级 byReason 已由 PR #40 承接 | ✅ | 已闭环；recall 真计数待 A30.5 |
 | A29 | §12 | ACL 三角色 × 四动作；R-11 验签≠授权；ACL 不跨系统继承；上游夹带 acl/role/owner 字段忽略 + warn | 全仓无 ACL 模块、无角色绑定、无 manifest 夹带权限字段的检测/warn（grep `acl` 无命中）；仅 erasure.ts 有 approver 双签 | 🔴 | 未开工；开工前先定 actor 身份与作用域（见 G6） |
-| A30 | §13 / §14 | doctor 六项自检（D1–D6，只读只报）；commit 后产 `import-report.json` 落 audit 目录（import_id/trust_summary/semantics_applied/routing/provenance_reason_dist/journal_event_range/candidate_ids_pending） | doctor：全仓无实现；import-report：仅有函数返回值 `ImportReport { imported, skipped, trust }`（import.ts:36-40），**不落盘、无 journal 区间、无 provenance/candidate 段**；journal 写点只有 supersede/falsified/erased-blocked/dup（memory.ts:210,236；import.ts:68,74），正常入库不写 journal | 🔴 | 未开工；D1/D5 与 report 的字段缺口先在规范补齐（见 G5、G4），再排期 |
+| A30 | §13 / §14 | doctor 六项自检（D1–D6，只读只报）；commit 后产 `import-report.json` 落 audit 目录（import_id/trust_summary/semantics_applied/routing/provenance_reason_dist/journal_event_range/candidate_ids_pending） | **部分落地——诊断面（PR #40 @ `47ef6c18`）**：新增 `src/portable/doctor.ts`（`DiagnosticReason/Producer/ChannelStat/DoctorReport/Doctor` + `createDoctor/createNoopDoctor/runDoctor`，`channels` 唯一数据源、快照深冻结）；`import.ts` 抽 `ImportOptions` + 可选 `doctor`，`verifyTrust` 外窄 catch 计 `bad-signature`/`digest-mismatch` 后 rethrow，`const report = tx()` 成功后按 `report.downgraded` 双 note（`unsigned`/`unknown-key`/`merge-requires-scope`，entries=0 仍调）；`memory.ts` recall 通道暂标 **`deferred/count:null` = 生产者存在但方案 B 本单未接计数，≠ 未接线/静默归零**（A30.5 旁路 SQL 后转 wired+count）；仍缺：D1–D6 六检、`import-report` 落盘/audit 字段、A28 recall 真计数 | 🟡 | 诊断面已立；六检/import-report/audit、A30.5 计数待后续 |
 
 ### 1.7 负向测试覆盖对拍（N 表）
 
@@ -146,8 +146,9 @@
 
 - 已一致且稳定（可依赖）：manifest 拒绝口径（A02/A03）、safeEntry 与 ZIP 先判后写（A07/A08 前半）、单事务导入（A23）、擦除双签异人（A27）。
 - 方向相反/必须二选一：`signedFields` 是否硬含 payloadDigest（A15）、canonical JSON 实现（A14）。
-- 本轮新增闭环：A12（验签失败口径统一：签错/摘要不符拒收、无签/未知 key 降级 + `VerifyResult`/`DowngradeReason` + `ImportReport.downgraded`，PR #38 @ `4fe5048e47`；分布统计挂账 A30）。
+- 本轮新增闭环：A12（验签失败口径统一：签错/摘要不符拒收、无签/未知 key 降级 + `VerifyResult`/`DowngradeReason` + `ImportReport.downgraded`，PR #38 @ `4fe5048e47`；分布统计已由 A30 诊断面承接（PR #40 @ `47ef6c18`））。
 - 规范整块落后代码：conflict_policy / supersede 整节（A18）、source_version（A01）、两级信任（A11）。
-- 本轮新增闭环：A28（应用内 recall 隔离 untrusted + `provenance.ts` 六值判序 + export 复用，PR #36 @ `c050ae6b8f`；计数挂账 A30）。
-- 代码缺、规范已写：ACL（A29）、doctor（A30）、import-report 落盘（A30）、local-self 自签（A16）、N10/N11 测试（A10/A24/A25）。
+- 本轮新增闭环：A28（应用内 recall 隔离 untrusted + `provenance.ts` 六值判序 + export 复用，PR #36 @ `c050ae6b8f`；计数挂账 A30.5（PR #40 诊断面已建，recall 通道 deferred/null））。
+- 本轮新增部分闭环：A30 诊断面（`doctor.ts` + `import.ts` 拒收/降级 byReason；`deferred/null` = 生产者存在但方案 B 本单未接计数，≠ 未接线/静默归零；PR #40 @ `47ef6c18`；A28 recall 真计数挂 A30.5）。
+- 代码缺、规范已写：ACL（A29）、doctor 六检/import-report 落盘（A30 后续；诊断面 byReason 已落 PR #40）、local-self 自签（A16）、N10/N11 测试（A10/A24/A25）。
 - 先改规范再开工：G1（V14 vs 铁律）、G2（墓碑时机）、G5（D1/D5 前置）、G3（provenance 可观测性）。
