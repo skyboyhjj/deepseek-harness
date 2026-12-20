@@ -82,6 +82,17 @@ export function canonicalSignedFields(m: PortableManifest): Buffer {
   return Buffer.from(JSON.stringify(pick))
 }
 
+/** 验签降级原因（仅 trust==='untrusted-import' 时携带；unknown-key 含未知/非 active/revoked/superseded 锚）。 */
+export type DowngradeReason = 'unsigned' | 'unknown-key'
+
+/** verifyTrust 非拒收返回；拒收仍 throw FailClosed('bad-signature' | 'digest-mismatch')。 */
+export interface VerifyResult {
+  /** 验签定级结果。 */
+  readonly trust: ImportTrust
+  /** 降级原因；仅 trust==='untrusted-import' 时携带。 */
+  readonly reason?: DowngradeReason
+}
+
 /**
  * 验签 + 定信任级别。digest 验原始字节（剥壳前）；自声明一字不信，只认签名。
  * keyId 复合化后：self 走 L5 原逻辑（trusted-import），外仓按白名单 + (issuer,keyId) 验签分档（trusted-external）。
@@ -89,24 +100,30 @@ export function canonicalSignedFields(m: PortableManifest): Buffer {
  * @param payloadRaw - payload 原始字节（未剥壳）。
  * @param keys - 公钥库；缺省用进仓的 policy/keys/trusted-keys.json。
  * @param issuers - 外仓白名单；缺省用进仓的 policy/keys/trusted-issuers.json。
- * @returns 信任级别。digest 不符/签错 → 拒整包；无签名/未知 keyId/issuer 不在白名单 → 降级 untrusted。
+ * @returns 信任级别与降级原因；无签名/未知 key/锚非 active/issuer 不白名单/公钥缺返回 untrusted-import（附 reason）。
+ * @throws {FailClosed} `digest-mismatch`（摘要不符）或 `bad-signature`（self 或跨仓验签不过）拒整包。
  */
-export function verifyTrust(m: PortableManifest, payloadRaw: Buffer, keys: TrustedKeys = TRUSTED_KEYS, issuers: TrustedIssuers = TRUSTED_ISSUERS): ImportTrust {
+export function verifyTrust(
+  m: PortableManifest,
+  payloadRaw: Buffer,
+  keys: TrustedKeys = TRUSTED_KEYS,
+  issuers: TrustedIssuers = TRUSTED_ISSUERS,
+): VerifyResult {
   if (sha256Hex(payloadRaw) !== m.payloadDigest) throw new FailClosed('digest-mismatch')
-  if (!m.sourceSignature || !m.keyId) return 'untrusted-import'
+  if (!m.sourceSignature || !m.keyId) return { trust: 'untrusted-import', reason: 'unsigned' }
   const { issuer, localId } = splitKeyId(m.keyId)
   if (issuer === 'self') {
     // L5 原逻辑（零迁移：裸 keyId 或 self/ 前缀都查得到）
     const pub = activePub(keys, localId) ?? activePub(keys, 'self/' + localId)
-    if (pub === undefined) return 'untrusted-import'
+    if (pub === undefined) return { trust: 'untrusted-import', reason: 'unknown-key' }
     if (!verify(null, canonicalSignedFields(m), createPublicKey(pub), Buffer.from(m.sourceSignature, 'base64url'))) throw new FailClosed('bad-signature')
-    return 'trusted-import'
+    return { trust: 'trusted-import' }
   }
   // L6-a 跨仓：白名单 + 复合 keyId 查公钥（裸 keyId 跨仓查 = 门破，T2）
-  // 验签失败/公钥缺 → 降级 untrusted-import（不拒整包，与 L5 self 的「签错拒整包」不同档）
-  if (!issuerAllowed(issuers, issuer, localId)) return 'untrusted-import'
+  // 未知/不白名单/公钥缺 → 降级 untrusted；签错 → 与 self 同档拒整包
+  if (!issuerAllowed(issuers, issuer, localId)) return { trust: 'untrusted-import', reason: 'unknown-key' }
   const pub = activePub(keys, m.keyId)
-  if (pub === undefined) return 'untrusted-import'
-  if (!verify(null, canonicalSignedFields(m), createPublicKey(pub), Buffer.from(m.sourceSignature, 'base64url'))) return 'untrusted-import'
-  return 'trusted-external'
+  if (pub === undefined) return { trust: 'untrusted-import', reason: 'unknown-key' }
+  if (!verify(null, canonicalSignedFields(m), createPublicKey(pub), Buffer.from(m.sourceSignature, 'base64url'))) throw new FailClosed('bad-signature')
+  return { trust: 'trusted-external' }
 }

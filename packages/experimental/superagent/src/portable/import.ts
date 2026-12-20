@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { ensureErasureTable } from '../erasure.ts'
 import { appendJournal, insertMemRaw, type MemDb } from '../memory.ts'
 import { PAYLOAD_ENTRY } from './export.ts'
-import { verifyTrust, type TrustedIssuers, type TrustedKeys } from './keys.ts'
+import { verifyTrust, type DowngradeReason, type TrustedIssuers, type TrustedKeys } from './keys.ts'
 import { FailClosed, parseManifest, type ImportTrust, type PortableManifest } from './manifest.ts'
 import { normalize, type Normalized } from './normalizer.ts'
 import { stageZip } from './stage.ts'
@@ -32,11 +32,23 @@ function loadCanaryMarkers(): readonly string[] {
   return parsed.filter((x): x is string => typeof x === 'string')
 }
 
+/** 导入降级侧的来源明细；仅 effectiveTrust==='untrusted-import' 时出现在 ImportReport。 */
+export interface DowngradeInfo {
+  /** 验签侧降级原因；验签通过时缺省。 */
+  readonly verifyReason?: DowngradeReason
+  /** 是否因 merge 缺 scope 被强制降级（import.ts:58）。 */
+  readonly scopeDowngraded: boolean
+  /** 成功入库的降级条数（dup/erased skip 不计）。 */
+  readonly entries: number
+}
+
 /** 一次导入的结果回执。 */
 export interface ImportReport {
   readonly imported: number
   readonly skipped: number
   readonly trust: ImportTrust
+  /** 降级明细；仅 trust==='untrusted-import' 时存在。 */
+  readonly downgraded?: DowngradeInfo
 }
 
 /**
@@ -53,9 +65,13 @@ export function importPkg(db: MemDb, zip: Buffer, opts: { by: 'human'; trustedKe
     stageZip(zip, stageDir)
     const m = parseManifest(readManifest(stageDir))
     const payloadRaw = readPayloadRaw(stageDir)
-    const trust = verifyTrust(m, payloadRaw, opts.trustedKeys, opts.trustedIssuers)
+    const { trust, reason: verifyReason } = verifyTrust(m, payloadRaw, opts.trustedKeys, opts.trustedIssuers)
     if (m.importSemantics === 'adopt' && m.scope === undefined) throw new FailClosed('adopt-requires-scope')
-    const effectiveTrust: ImportTrust = m.importSemantics === 'merge' && m.scope === undefined ? 'untrusted-import' : trust
+    const scopeDowngraded = m.importSemantics === 'merge' && m.scope === undefined
+    const effectiveTrust: ImportTrust = scopeDowngraded ? 'untrusted-import' : trust
+    const downgradeBase = effectiveTrust === 'untrusted-import'
+      ? { ...(verifyReason === undefined ? {} : { verifyReason }), scopeDowngraded }
+      : undefined
     const entries = normalize(JSON.parse(payloadRaw.toString('utf8')), m.payloadType)
     ensureErasureTable(db)
     const tx = db.transaction((): ImportReport => {
@@ -98,7 +114,13 @@ export function importPkg(db: MemDb, zip: Buffer, opts: { by: 'human'; trustedKe
           .run(row.foreignId, m.source, String(localId), scopeOf(row, m).repo, scopeOf(row, m).channel)
         imported++
       }
-      return { imported, skipped, trust: effectiveTrust }
+      const report: ImportReport = {
+        imported,
+        skipped,
+        trust: effectiveTrust,
+        ...(downgradeBase === undefined ? {} : { downgraded: { ...downgradeBase, entries: imported } }),
+      }
+      return report
     })
     return tx()
   } finally {

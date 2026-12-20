@@ -109,7 +109,7 @@ describe('L6-a 跨仓互认（白名单 + 复合 keyId + 分档 trust）', () =>
     const keys: TrustedKeys = { 'key-1': { pub: self.pub, status: 'active' } }
     const payload = payloadOf([{ foreignId: '1', body: 'self note', repo: 'order-svc' }])
     const m = baseManifest(payload, { keyId: 'key-1', signedFields: SIGNED_FIELDS })
-    expect(verifyTrust({ ...m, sourceSignature: signOf(m, self.priv) }, payload, keys)).toBe('trusted-import')
+    expect(verifyTrust({ ...m, sourceSignature: signOf(m, self.priv) }, payload, keys)).toEqual({ trust: 'trusted-import' })
   })
 
   it('L6-2 跨仓裸 keyId 查公钥 → 降级（复合 keyId 必须带 issuer）', () => {
@@ -118,7 +118,7 @@ describe('L6-a 跨仓互认（白名单 + 复合 keyId + 分档 trust）', () =>
     const keys: TrustedKeys = { 'skyboyhjj/deepseek-harness/key-1': { pub: ext.pub, status: 'active' } }
     const payload = payloadOf([{ foreignId: '1', body: 'x', repo: 'r' }])
     const m = baseManifest(payload, { keyId: 'key-1', signedFields: SIGNED_FIELDS })
-    expect(verifyTrust({ ...m, sourceSignature: signOf(m, ext.priv) }, payload, keys)).toBe('untrusted-import')
+    expect(verifyTrust({ ...m, sourceSignature: signOf(m, ext.priv) }, payload, keys)).toEqual({ trust: 'untrusted-import', reason: 'unknown-key' })
   })
 
   it('L6-3 同号异源隔离：A/key-1 与 B/key-1 互不冒认 ★', () => {
@@ -131,12 +131,12 @@ describe('L6-a 跨仓互认（白名单 + 复合 keyId + 分档 trust）', () =>
     const issuers: TrustedIssuers = { version: 1, issuers: { 'org-a/repo-a': { keys: ['key-1'] }, 'org-b/repo-b': { keys: ['key-1'] } } }
     const payload = payloadOf([{ foreignId: '1', body: 'x', repo: 'r' }])
     const ma = baseManifest(payload, { keyId: 'org-a/repo-a/key-1', signedFields: SIGNED_FIELDS })
-    expect(verifyTrust({ ...ma, sourceSignature: signOf(ma, a.priv) }, payload, keys, issuers)).toBe('trusted-external')
+    expect(verifyTrust({ ...ma, sourceSignature: signOf(ma, a.priv) }, payload, keys, issuers)).toEqual({ trust: 'trusted-external' })
     const mb = baseManifest(payload, { keyId: 'org-b/repo-b/key-1', signedFields: SIGNED_FIELDS })
-    expect(verifyTrust({ ...mb, sourceSignature: signOf(mb, b.priv) }, payload, keys, issuers)).toBe('trusted-external')
-    // A 的签名冒充 B/key-1 → 对不上 B 公钥 → 降级
+    expect(verifyTrust({ ...mb, sourceSignature: signOf(mb, b.priv) }, payload, keys, issuers)).toEqual({ trust: 'trusted-external' })
+    // A 的签名冒充 B/key-1 → 对不上 B 公钥 → 签错，拒整包（A12：跨仓与 self 同档）
     const evil = baseManifest(payload, { keyId: 'org-b/repo-b/key-1', signedFields: SIGNED_FIELDS })
-    expect(verifyTrust({ ...evil, sourceSignature: signOf(evil, a.priv) }, payload, keys, issuers)).toBe('untrusted-import')
+    expect(() => verifyTrust({ ...evil, sourceSignature: signOf(evil, a.priv) }, payload, keys, issuers)).toThrow(/bad-signature/)
   })
 
   it('L6-4 issuer 不在白名单 → untrusted-import 降级不拒', () => {
@@ -145,7 +145,7 @@ describe('L6-a 跨仓互认（白名单 + 复合 keyId + 分档 trust）', () =>
     const issuers: TrustedIssuers = { version: 1, issuers: {} }
     const payload = payloadOf([{ foreignId: '1', body: 'x', repo: 'r' }])
     const m = baseManifest(payload, { keyId: 'evil-org/repo/key-1', signedFields: SIGNED_FIELDS })
-    expect(verifyTrust({ ...m, sourceSignature: signOf(m, ext.priv) }, payload, keys, issuers)).toBe('untrusted-import')
+    expect(verifyTrust({ ...m, sourceSignature: signOf(m, ext.priv) }, payload, keys, issuers)).toEqual({ trust: 'untrusted-import', reason: 'unknown-key' })
   })
 
   it('L6-5 白名单不递归：只认直连 issuer，delegation 不传递', () => {
@@ -154,7 +154,7 @@ describe('L6-a 跨仓互认（白名单 + 复合 keyId + 分档 trust）', () =>
     const issuers: TrustedIssuers = { version: 1, issuers: { 'org-a/repo-a': { keys: ['key-1'], delegation: { trust: ['org-b/repo-b'] } } } }
     const payload = payloadOf([{ foreignId: '1', body: 'x', repo: 'r' }])
     const m = baseManifest(payload, { keyId: 'org-b/repo-b/key-1', signedFields: SIGNED_FIELDS })
-    expect(verifyTrust({ ...m, sourceSignature: signOf(m, b.priv) }, payload, keys, issuers)).toBe('untrusted-import')
+    expect(verifyTrust({ ...m, sourceSignature: signOf(m, b.priv) }, payload, keys, issuers)).toEqual({ trust: 'untrusted-import', reason: 'unknown-key' })
   })
 
   it('L6-6 外仓验签过 → trusted-external，origin 仍 external ★', () => {
@@ -181,7 +181,7 @@ describe('L6-a 跨仓互认（白名单 + 复合 keyId + 分档 trust）', () =>
     expect(row.origin).toBe('external')
   })
 
-  it('L6-8 外仓验签失败 → untrusted-import 不进 trusted 视图', () => {
+  it('L6-8 外仓验签失败（签错）→ 拒整包、零落库（A12：跨仓与 self 同拒）', () => {
     const db = openMemDb(':memory:')
     const ext = keypair()
     const evil = keypair()
@@ -193,10 +193,8 @@ describe('L6-a 跨仓互认（白名单 + 复合 keyId + 分档 trust）', () =>
       { name: 'manifest.json', data: Buffer.from(JSON.stringify({ ...m, sourceSignature: signOf(m, evil.priv) }), 'utf8') },
       { name: 'payload/memory.json', data: payload },
     ])
-    const report = importPkg(db, pkg, { by: 'human', trustedKeys: keys, trustedIssuers: issuers })
-    expect(report.trust).toBe('untrusted-import')
-    const row = db.prepare('SELECT trust FROM mem_raw WHERE body = ?').get('bad sig note') as { trust: string }
-    expect(row.trust).toBe('untrusted-import')
+    expect(() => importPkg(db, pkg, { by: 'human', trustedKeys: keys, trustedIssuers: issuers })).toThrow(/bad-signature/)
+    expect((db.prepare('SELECT COUNT(*) AS c FROM mem_raw').get() as { c: number }).c).toBe(0)
   })
 
   it('L6-9 L5 单仓无回归：self 验签仍 trusted-import（端到端）', () => {
@@ -209,6 +207,15 @@ describe('L6-a 跨仓互认（白名单 + 复合 keyId + 分档 trust）', () =>
     const row = db.prepare('SELECT origin, trust FROM mem_raw WHERE body = ?').get('self end-to-end') as { origin: string; trust: string }
     expect(row.origin).toBe('external')
     expect(row.trust).toBe('trusted-import')
+  })
+
+  it('L6-10 跨仓白名单认但公钥缺 → untrusted-import（unknown-key），不拒', () => {
+    const payload = payloadOf([{ foreignId: '1', body: 'x', repo: 'r' }])
+    const m = baseManifest(payload, { keyId: 'org-a/repo-a/key-1', signedFields: SIGNED_FIELDS })
+    const issuers: TrustedIssuers = { version: 1, issuers: { 'org-a/repo-a': { keys: ['key-1'] } } }
+    const { priv } = keypair()
+    expect(verifyTrust({ ...m, sourceSignature: signOf(m, priv) }, payload, {}, issuers))
+      .toEqual({ trust: 'untrusted-import', reason: 'unknown-key' })
   })
 
   it('splitKeyId 复合键按最后一个 / 切（issuer 可含 /）', () => {
