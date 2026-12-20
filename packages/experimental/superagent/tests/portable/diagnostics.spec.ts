@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { insertMemRaw, openMemDb, type MemDb } from '../../src/memory.ts'
+import { erasePii } from '../../src/erasure.ts'
+import { appendNote, insertMemRaw, openMemDb, type MemDb } from '../../src/memory.ts'
 import {
   runDiagnostics,
   type DoctorCheckReport,
   type DoctorCheckResult,
 } from '../../src/portable/diagnostics.ts'
+import { exportPkg } from '../../src/portable/export.ts'
+import { importPkg } from '../../src/portable/import.ts'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -33,6 +36,12 @@ function seedNormal(db: MemDb): void {
   seedEpisode(db, 'ep1', 'episode body')
 }
 
+function seedImport(db: MemDb): void {
+  const src = openMemDb(':memory:')
+  appendNote(src, 't-src', 'external', 'imported body', 'order-svc', 'ops')
+  importPkg(db, exportPkg(src, { repo: 'order-svc' }), { by: 'human' })
+}
+
 function pick(report: DoctorCheckReport, name: string): DoctorCheckResult {
   const found = report.checks.find(c => c.name === name)
   if (found === undefined) throw new Error(`missing check ${name}`)
@@ -40,20 +49,22 @@ function pick(report: DoctorCheckReport, name: string): DoctorCheckResult {
 }
 
 describe('portable diagnostics（A30 六检）', () => {
-  it('正常库：D1/D2/D3/D4 pass 且 D5/D6 deferred，报告深冻结', () => {
+  it('正常库：D1–D6 全 pass，报告深冻结', () => {
     const db = openMemDb(':memory:')
     seedNormal(db)
     const report = runDiagnostics(db)
     expect(report.allPassed).toBe(true)
-    expect(report.deferredCount).toBe(2)
+    expect(report.deferredCount).toBe(0)
     expect(pick(report, 'D1-fts-orphan').status).toBe('pass')
     expect(pick(report, 'D1-fts-orphan').detail).toEqual({ rawOrphans: [], epOrphans: [] })
     expect(pick(report, 'D2-fts-rowcount').status).toBe('pass')
     expect(pick(report, 'D2-fts-rowcount').detail).toEqual({ ftsRaw: 1, tblRaw: 1, ftsEp: 1, tblEp: 1 })
     expect(pick(report, 'D3-schema-version').status).toBe('pass')
     expect(pick(report, 'D4-integrity').status).toBe('pass')
-    expect(pick(report, 'D5-provenance').status).toBe('deferred')
-    expect(pick(report, 'D6-key-scope').status).toBe('deferred')
+    expect(pick(report, 'D5-provenance').status).toBe('pass')
+    expect(pick(report, 'D5-provenance').detail).toEqual({ orphans: [] })
+    expect(pick(report, 'D6-key-scope').status).toBe('pass')
+    expect(pick(report, 'D6-key-scope').detail).toEqual({ mismatches: [] })
 
     expect(Object.isFrozen(report)).toBe(true)
     expect(Object.isFrozen(report.checks)).toBe(true)
@@ -157,11 +168,11 @@ describe('portable diagnostics（A30 六检）', () => {
     expect(report.allPassed).toBe(false)
   })
 
-  it('catch：db.close 后 D1–D4 fail 且 detail.error 非空，D5/D6 deferred', () => {
+  it('catch：db.close 后 D1–D6 fail 且 detail.error 非空、deferredCount 0', () => {
     const db = openMemDb(':memory:')
     db.close()
     const report = runDiagnostics(db)
-    for (const name of ['D1-fts-orphan', 'D2-fts-rowcount', 'D3-schema-version', 'D4-integrity']) {
+    for (const name of ['D1-fts-orphan', 'D2-fts-rowcount', 'D3-schema-version', 'D4-integrity', 'D5-provenance', 'D6-key-scope']) {
       const check = pick(report, name)
       expect(check.status).toBe('fail')
       if (check.detail !== undefined && 'error' in check.detail) {
@@ -171,39 +182,133 @@ describe('portable diagnostics（A30 六检）', () => {
         throw new Error(`${name} detail missing error`)
       }
     }
-    expect(pick(report, 'D5-provenance').status).toBe('deferred')
-    expect(pick(report, 'D6-key-scope').status).toBe('deferred')
     expect(report.allPassed).toBe(false)
-    expect(report.deferredCount).toBe(2)
+    expect(report.deferredCount).toBe(0)
   })
 
-  it('D5/D6 降级：均 deferred、hint 非空、无 detail', () => {
+  it('D5 孤儿：id_map 指向不存在 mem_raw → D5 fail 报三元组，D6 不双报', () => {
     const db = openMemDb(':memory:')
+    db.prepare("INSERT INTO id_map (foreign_id, source, local_id) VALUES ('f1', 'src1', '999')").run()
     const report = runDiagnostics(db)
-    for (const name of ['D5-provenance', 'D6-key-scope']) {
-      const check = pick(report, name)
-      expect(check.status).toBe('deferred')
-      expect(check.detail).toBeUndefined()
-      if (check.hint !== undefined) {
-        expect(check.hint.length).toBeGreaterThan(0)
-      } else {
-        throw new Error(`${name} missing hint`)
-      }
-    }
+    const d5 = pick(report, 'D5-provenance')
+    expect(d5.status).toBe('fail')
+    if (d5.detail === undefined || !('orphans' in d5.detail)) throw new Error('D5 detail missing orphans')
+    expect(d5.detail.orphans).toEqual([{ foreignId: 'f1', source: 'src1', localId: '999' }])
+    expect(Object.isFrozen(d5.detail)).toBe(true)
+    expect(Object.isFrozen(d5.detail.orphans)).toBe(true)
+    const first = d5.detail.orphans[0]
+    if (first === undefined) throw new Error('missing orphan item')
+    expect(Object.isFrozen(first)).toBe(true)
+    expect(pick(report, 'D6-key-scope').status).toBe('pass')
+    expect(pick(report, 'D6-key-scope').detail).toEqual({ mismatches: [] })
+    expect(report.allPassed).toBe(false)
+    expect(report.deferredCount).toBe(0)
   })
 
-  it('allPassed/deferredCount：正常库 true/2，含 fail false', () => {
+  it('allPassed/deferredCount：正常库 true/0，含 fail false/0', () => {
     const ok = openMemDb(':memory:')
     seedNormal(ok)
     const okReport = runDiagnostics(ok)
     expect(okReport.allPassed).toBe(true)
-    expect(okReport.deferredCount).toBe(2)
+    expect(okReport.deferredCount).toBe(0)
 
     const bad = openMemDb(':memory:')
     seedNormal(bad)
     bad.prepare("INSERT INTO mem_fts (id, body) VALUES ('999','ghost')").run()
     const badReport = runDiagnostics(bad)
     expect(badReport.allPassed).toBe(false)
-    expect(badReport.deferredCount).toBe(2)
+    expect(badReport.deferredCount).toBe(0)
+  })
+
+  it('N1 真导入 fixture：id_map scope 匹配 → D5/D6 pass（真命中行）', () => {
+    const db = openMemDb(':memory:')
+    seedImport(db)
+    expect((db.prepare('SELECT COUNT(*) AS c FROM id_map').get() as { c: number }).c).toBe(1)
+    const report = runDiagnostics(db)
+    expect(pick(report, 'D5-provenance').status).toBe('pass')
+    expect(pick(report, 'D6-key-scope').status).toBe('pass')
+    const d5 = pick(report, 'D5-provenance').detail
+    if (d5 === undefined || !('orphans' in d5)) throw new Error('D5 detail missing orphans')
+    expect(d5).toEqual({ orphans: [] })
+    expect(Object.isFrozen(d5)).toBe(true)
+    expect(Object.isFrozen(d5.orphans)).toBe(true)
+    const d6 = pick(report, 'D6-key-scope').detail
+    if (d6 === undefined || !('mismatches' in d6)) throw new Error('D6 detail missing mismatches')
+    expect(d6).toEqual({ mismatches: [] })
+    expect(Object.isFrozen(d6)).toBe(true)
+    expect(Object.isFrozen(d6.mismatches)).toBe(true)
+    expect(report.deferredCount).toBe(0)
+    expect(report.allPassed).toBe(true)
+  })
+
+  it('N3 scope 不一致：改 id_map.scope_repo → D6 fail 报 expected/actual，D5 pass', () => {
+    const db = openMemDb(':memory:')
+    seedImport(db)
+    expect(pick(runDiagnostics(db), 'D6-key-scope').status).toBe('pass')
+    db.prepare("UPDATE id_map SET scope_repo = 'wrong'").run()
+    const report = runDiagnostics(db)
+    const d6 = pick(report, 'D6-key-scope')
+    expect(d6.status).toBe('fail')
+    if (d6.detail === undefined || !('mismatches' in d6.detail)) throw new Error('D6 detail missing mismatches')
+    expect(d6.detail.mismatches).toEqual([{
+      foreignId: '1',
+      source: 'dsh-superagent',
+      localId: '1',
+      expectedRepo: 'wrong',
+      actualRepo: 'order-svc',
+      expectedChannel: 'ops',
+      actualChannel: 'ops',
+    }])
+    expect(Object.isFrozen(d6.detail)).toBe(true)
+    expect(Object.isFrozen(d6.detail.mismatches)).toBe(true)
+    const first = d6.detail.mismatches[0]
+    if (first === undefined) throw new Error('missing mismatch item')
+    expect(Object.isFrozen(first)).toBe(true)
+    expect(pick(report, 'D5-provenance').status).toBe('pass')
+    expect(report.allPassed).toBe(false)
+  })
+
+  it("N4 '#erased' 排除：erasure 擦除后 id_map.local_id=#erased → D5/D6 均 pass", () => {
+    const db = openMemDb(':memory:')
+    seedImport(db)
+    const ticket = db.prepare('SELECT ticket_id AS t FROM mem_raw LIMIT 1').get() as { t: string }
+    const res = erasePii(db, {
+      ticketId: 't-erase',
+      targetTicket: ticket.t,
+      legalBasis: 'legal-basis',
+      approverA: 'alice',
+      approverB: 'bob',
+    }, () => true)
+    expect(res.erased).toBe(1)
+    expect((db.prepare('SELECT local_id FROM id_map').get() as { local_id: string }).local_id).toBe('#erased')
+    const report = runDiagnostics(db)
+    expect(pick(report, 'D5-provenance').status).toBe('pass')
+    expect(pick(report, 'D6-key-scope').status).toBe('pass')
+    expect(report.allPassed).toBe(true)
+  })
+
+  it('N5 NULL/NULL 一致：mem_raw repo/channel NULL + id_map scope NULL → D6 pass（真命中）', () => {
+    const db = openMemDb(':memory:')
+    const id = insertMemRaw(db, { ticketId: 't-null', origin: 'external', body: 'null scope body' })
+    expect(db.prepare('SELECT repo, channel FROM mem_raw WHERE id = ?').get(id)).toEqual({ repo: null, channel: null })
+    db.prepare("INSERT INTO id_map (foreign_id, source, local_id) VALUES ('f', 's', ?)").run(String(id))
+    expect(db.prepare('SELECT scope_repo, scope_channel FROM id_map').get()).toEqual({ scope_repo: null, scope_channel: null })
+    const report = runDiagnostics(db)
+    expect(pick(report, 'D6-key-scope').status).toBe('pass')
+    expect(pick(report, 'D6-key-scope').detail).toEqual({ mismatches: [] })
+    expect(pick(report, 'D5-provenance').status).toBe('pass')
+  })
+
+  it("N6 CAST 假匹配防护：local_id='1abc' 不因 CAST('1abc')=1 假匹配", () => {
+    const db = openMemDb(':memory:')
+    seedRaw(db, 'raw body')
+    expect(db.prepare('SELECT id FROM mem_raw').get()).toEqual({ id: 1 })
+    db.prepare("INSERT INTO id_map (foreign_id, source, local_id) VALUES ('f', 's', '1abc')").run()
+    const report = runDiagnostics(db)
+    const d5 = pick(report, 'D5-provenance')
+    expect(d5.status).toBe('fail')
+    if (d5.detail === undefined || !('orphans' in d5.detail)) throw new Error('D5 detail missing orphans')
+    expect(d5.detail.orphans).toEqual([{ foreignId: 'f', source: 's', localId: '1abc' }])
+    expect(pick(report, 'D6-key-scope').status).toBe('pass')
   })
 })

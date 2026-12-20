@@ -134,7 +134,7 @@ describe('doctor sink（A30 读数消费/上报）', () => {
     if (result === null || !('checks' in result)) throw new Error('expected checks in result')
     expect(result.checks.checks).toHaveLength(6)
     expect(result.checks.allPassed).toBe(true)
-    expect(result.checks.deferredCount).toBe(2)
+    expect(result.checks.deferredCount).toBe(0)
     expect(calls).toHaveLength(1)
     expect(calls[0]?.checks).toBe(result.checks)
     expect(calls[0]?.report).toEqual(result.report)
