@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
 import { stripExternalRefs } from './source.ts'
 import type { Ticket, TicketClosedReason } from './types.ts'
+import type { Doctor } from './portable/doctor.ts'
 import { FailClosed, type TrustLevel } from './portable/manifest.ts'
 
 /** A live `better-sqlite3` database handle. */
@@ -148,11 +149,13 @@ function ftsQuery(text: string): string {
  * @param text - query text; whitespace-separated tokens match as AND phrases.
  * @param repo - optional repo scope filter.
  * @param channel - optional channel scope filter.
+ * @param doctor - optional diagnostic collector; when provided, records the count of matching untrusted-import rows
+ *   blocked by the trust gate under the same conditions (excluding recallTopK truncation). Zero overhead when omitted.
  * @returns matching memory bodies under the recall gate, ordered by rank.
  */
-export function queryMem(db: MemDb, text: string, repo?: string, channel?: string): MemRow[] {
+export function queryMem(db: MemDb, text: string, repo?: string, channel?: string, doctor?: Doctor): MemRow[] {
   if (text.trim() === '') return []
-  return db.prepare(`
+  const rows = db.prepare(`
     SELECT f.body
     FROM mem_fts f
     LEFT JOIN mem_raw m ON m.id = CAST(f.id AS INTEGER)
@@ -164,6 +167,24 @@ export function queryMem(db: MemDb, text: string, repo?: string, channel?: strin
     ORDER BY f.rank
     LIMIT ?
   `).all(ftsQuery(text), repo ?? null, repo ?? null, channel ?? null, channel ?? null, MEM_BUDGET.l1aMinConfidence, MEM_BUDGET.recallTopK) as MemRow[]
+  if (doctor !== undefined) {
+    const n = (db.prepare(`
+      SELECT count(*) AS n
+      FROM mem_fts f
+      LEFT JOIN mem_raw m ON m.id = CAST(f.id AS INTEGER)
+      WHERE f.mem_fts MATCH ?
+        AND (? IS NULL OR f.repo = ?)
+        AND (? IS NULL OR f.channel = ?)
+        AND COALESCE(m.confidence, 1.0) > ?
+        AND m.trust = 'untrusted-import'
+    `).get(
+      ftsQuery(text), repo ?? null, repo ?? null,
+      channel ?? null, channel ?? null,
+      MEM_BUDGET.l1aMinConfidence,
+    ) as { n: number }).n
+    if (n > 0) doctor.noteRecallBlockedUntrusted(n)
+  }
+  return rows
 }
 
 /** G0-1 可重建性：把可召回视图 mem_fts 从日志全序列（mem_raw + mem_episode）重建为纯投影。 */

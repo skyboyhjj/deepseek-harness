@@ -208,17 +208,16 @@ describe('portable doctor（A30 诊断面）', () => {
     expect(channels['merge-requires-scope']).toEqual({ producer: 'wired', count: 0 })
   })
 
-  it('D5 recall 隔离通道固定为 deferred/null', () => {
+  it('D5 recall 通道初态 wired/0（A30.5：deferred/null → wired/0）', () => {
     const d = createDoctor()
-    expect(runDoctor(d).channels['untrusted-recall-blocked']).toEqual({ producer: 'deferred', count: null })
+    expect(runDoctor(d).channels['untrusted-recall-blocked']).toEqual({ producer: 'wired', count: 0 })
   })
 
-  it('D7 初态语义：各 wired 通道 count=0（非 null）', () => {
+  it('D7 初态语义：六通道均 wired，count=0（非 null）', () => {
     const channels = runDoctor(createDoctor()).channels
-    for (const key of ['bad-signature', 'digest-mismatch', 'unsigned', 'unknown-key', 'merge-requires-scope'] as const) {
+    for (const key of ['bad-signature', 'digest-mismatch', 'unsigned', 'unknown-key', 'merge-requires-scope', 'untrusted-recall-blocked'] as const) {
       expect(channels[key]).toEqual({ producer: 'wired', count: 0 })
     }
-    expect(channels['untrusted-recall-blocked']).toEqual({ producer: 'deferred', count: null })
   })
 
   it('D8 不变量：拒收按调用次数、降级按 entries 之和，与 spy 对拍', () => {
@@ -255,10 +254,12 @@ describe('portable doctor（A30 诊断面）', () => {
     expect(() => importPkg(db, badZip, { by: 'human', trustedKeys: keys, doctor: noop })).toThrow(/bad-signature/)
     const zip = makePackage(payloadOf([{ foreignId: 'f-noop', body: 'noop downgrade', repo: 'order-svc' }]))
     importPkg(db, zip, { by: 'human', doctor: noop })
+    noop.noteRecallBlockedUntrusted(2)
     const channels = runDoctor(noop).channels
     expect(channels['bad-signature']).toEqual({ producer: 'wired', count: 0 })
     expect(channels.unsigned).toEqual({ producer: 'wired', count: 0 })
     expect(channels['merge-requires-scope']).toEqual({ producer: 'wired', count: 0 })
+    expect(channels['untrusted-recall-blocked']).toEqual({ producer: 'wired', count: 0 })
   })
 
   it('快照不可变：深冻结 + 后续写入不影响已取快照', () => {
