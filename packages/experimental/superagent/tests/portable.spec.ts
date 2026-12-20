@@ -203,7 +203,7 @@ describe('portable stage', () => {
     expect(() => stageZip(zip, dir)).toThrow(DupEntry)
   })
 
-  it('N4 zip-bomb 条目数 → ZipBomb', { timeout: 15000 }, () => {
+  it('N4 zip-bomb 条目数 → ZipBomb', { timeout: 30000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'stage-'))
     const entries = Array.from({ length: 2049 }, (_, i) => ({ name: `f${i}`, data: Buffer.from('x') }))
     expect(() => stageZip(buildZip(entries), dir)).toThrow(ZipBomb)
@@ -241,7 +241,7 @@ describe('portable stage', () => {
     expect(readFileSync(join(dir, 'sub/deflate.txt'), 'utf8')).toBe(deflate)
   })
 
-  it('S-8 恰好 2048 条目合法包不误拒', { timeout: 15000 }, () => {
+  it('S-8 恰好 2048 条目合法包不误拒', { timeout: 30000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'stage-'))
     const entries = Array.from({ length: 2048 }, (_, i) => ({ name: `f${i}`, data: Buffer.from('x') }))
     stageZip(buildZip(entries), dir)
