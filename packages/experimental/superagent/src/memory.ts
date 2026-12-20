@@ -141,7 +141,15 @@ function ftsQuery(text: string): string {
   return text.trim().split(/\s+/).filter(Boolean).map((t) => `"${t.replace(/"/g, '""')}"`).join(' AND ')
 }
 
-/** Scope-gated FTS5 recall; rows outside the repo/channel scope or below the confidence gate never return (R-9/R-7). */
+/**
+ * Scope-gated FTS5 recall; rows outside the repo/channel scope or below the confidence gate never return (R-9/R-7).
+ * Confidence is strictly greater than `MEM_BUDGET.l1aMinConfidence`, and `untrusted-import` rows never return.
+ * @param db - memory database handle.
+ * @param text - query text; whitespace-separated tokens match as AND phrases.
+ * @param repo - optional repo scope filter.
+ * @param channel - optional channel scope filter.
+ * @returns matching memory bodies under the recall gate, ordered by rank.
+ */
 export function queryMem(db: MemDb, text: string, repo?: string, channel?: string): MemRow[] {
   if (text.trim() === '') return []
   return db.prepare(`
@@ -151,7 +159,8 @@ export function queryMem(db: MemDb, text: string, repo?: string, channel?: strin
     WHERE f.mem_fts MATCH ?
       AND (? IS NULL OR f.repo = ?)
       AND (? IS NULL OR f.channel = ?)
-      AND COALESCE(m.confidence, 1.0) >= ?
+      AND COALESCE(m.confidence, 1.0) > ?
+      AND (m.trust IS NULL OR m.trust <> 'untrusted-import')
     ORDER BY f.rank
     LIMIT ?
   `).all(ftsQuery(text), repo ?? null, repo ?? null, channel ?? null, channel ?? null, MEM_BUDGET.l1aMinConfidence, MEM_BUDGET.recallTopK) as MemRow[]

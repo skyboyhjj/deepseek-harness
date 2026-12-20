@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto'
 import { ensureErasureTable } from '../erasure.ts'
 import type { MemDb } from '../memory.ts'
 import type { PortableManifest, TrustLevel } from './manifest.ts'
+import { provenanceOf } from './provenance.ts'
 
 /** 本地 source 追溯串（纯标记，不参与任何判定）。 */
 const LOCAL_SOURCE = 'dsh-superagent'
@@ -71,7 +72,8 @@ export function exportPkg(db: MemDb, scope: { repo?: string; channel?: string })
 
 /** 投影：untrusted 标 `[unverified-import]`，origin/trust 如实带出。 */
 function projectClean(row: RawRow): ExportRecord {
-  const body = row.trust === 'untrusted-import' ? `[unverified-import] ${row.body}` : row.body
+  const reason = provenanceOf({ trust: row.trust })
+  const body = reason === 'untrusted-source' ? `[unverified-import] ${row.body}` : row.body
   return {
     foreignId: String(row.id),
     body,

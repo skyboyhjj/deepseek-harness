@@ -10,6 +10,7 @@ import { importPkg } from '../src/portable/import.ts'
 import { canonicalSignedFields, verifyTrust, type TrustedKeys } from '../src/portable/keys.ts'
 import { FailClosed, HMPKG_SCHEMA_VERSION, parseManifest, type PortableManifest } from '../src/portable/manifest.ts'
 import { DupEntry, EntryEscape, LinkEntry, TooDeep, ZipBomb, safeEntry, stageZip } from '../src/portable/stage.ts'
+import { provenanceOf } from '../src/portable/provenance.ts'
 
 const CANARY = 'CANARY_SEED_DO_NOT_IMPORT'
 
@@ -438,7 +439,9 @@ describe('portable import/export', () => {
     expect(r1.body).toBe(asData(body).body)
     expect(r1.body).toBe(r2.body)
     expect(queryMem(db1, 'same', 'order-svc')).toHaveLength(1)
-    expect(queryMem(db2, 'same', 'order-svc')).toHaveLength(1)
+    // A28：无签名导入包 trust=untrusted-import（conf 0.4）按新门规不进 recall；FTS 影子仍与本地路径等价
+    expect(queryMem(db2, 'same', 'order-svc')).toHaveLength(0)
+    expect(db2.prepare('SELECT COUNT(*) AS c FROM mem_fts WHERE body = ?').get(body)).toEqual({ c: 1 })
     expect(r1.confidence).toBe(0.5)
     expect(r2.confidence).toBe(0.4)
   })
@@ -459,5 +462,34 @@ describe('insertMemRaw 原语', () => {
     const row = db.prepare('SELECT confidence, trust FROM mem_raw').get() as { confidence: number; trust: string }
     expect(row.confidence).toBe(0.5)
     expect(row.trust).toBe('local-verified')
+  })
+})
+
+// ────────────────────────────────────────────────────────────────
+// provenanceOf 判序（A28 · 本仓六值）
+// ────────────────────────────────────────────────────────────────
+describe('provenanceOf 判序（锁②A 本仓六值）', () => {
+  it('墓碑优先于 trust', () => {
+    expect(provenanceOf({ tombstoned: true, trust: 'untrusted-import' })).toBe('tombstoned')
+  })
+
+  it('untrusted → untrusted-source', () => {
+    expect(provenanceOf({ trust: 'untrusted-import' })).toBe('untrusted-source')
+  })
+
+  it('本地 derived 未封顶 → verified（不用 origin 级联）', () => {
+    expect(provenanceOf({ trust: 'local-verified' })).toBe('verified')
+  })
+
+  it('scope 门降权 → scope-mismatch', () => {
+    expect(provenanceOf({ scopeMismatch: true })).toBe('scope-mismatch')
+  })
+
+  it('budget 截断 → budget-truncated', () => {
+    expect(provenanceOf({ budgetTruncated: true })).toBe('budget-truncated')
+  })
+
+  it('capped → derived-cap（预留位）', () => {
+    expect(provenanceOf({ trust: 'trusted-import', capped: true })).toBe('derived-cap')
   })
 })
