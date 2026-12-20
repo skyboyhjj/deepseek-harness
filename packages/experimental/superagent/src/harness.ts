@@ -13,6 +13,8 @@ import { setMemRawMirror, type MemDb } from './memory.ts'
 import { createOctopCaptureMirror } from './octop-shared-memory.ts'
 import { OctopMetrics, type OctopMetricsSnapshot } from './octop-metrics.ts'
 import { createDoctor, type Doctor, type DoctorReport } from './portable/doctor.ts'
+import { noopDoctorSink, safeEmit, type DoctorSink } from './portable/doctor-sink.ts'
+import { runDiagnostics, type DoctorCheckReport } from './portable/diagnostics.ts'
 import type { SourceMessage } from './source.ts'
 import { Channel } from './channel.ts'
 import { WorkerPool, type Worker } from './worker.ts'
@@ -47,6 +49,8 @@ export interface SuperagentHarnessOptions {
    * Explicit injection wins over SUPERAGENT_DIAGNOSTICS; absent falls back to env === '1'.
    */
   readonly doctor?: Doctor
+  /** 读数消费出口；缺省 noopDoctorSink；须由 createConsoleDoctorSink 或仓外实现创建。 */
+  readonly doctorSink?: DoctorSink
   readonly workdir?: Workdir
   readonly worker?: Worker
   readonly channel?: Channel
@@ -67,6 +71,8 @@ export class SuperagentHarness {
   private deliver!: ((reply: Reply) => void | Promise<void>) | undefined
   private destinations!: Map<ThreadId, string>
   private metrics!: OctopMetrics
+  private memory: MemDb | undefined
+  private doctorSink!: DoctorSink
 
   constructor(options: SuperagentHarnessOptions = {}) {
     this.wire(new SuperagentEngine(options.engine), options)
@@ -96,6 +102,8 @@ export class SuperagentHarness {
       octopEnabled: options.octopEnabled ?? false,
       octopRecallEnabled: options.octopRecallEnabled ?? false,
     })
+    this.memory = options.memory
+    this.doctorSink = options.doctorSink ?? noopDoctorSink
     const doctor = options.doctor
       ?? (process.env.SUPERAGENT_DIAGNOSTICS === '1' ? createDoctor() : undefined)
     this.router = new SuperagentRouter(engine, options.policy, undefined, options.memory, {
@@ -167,6 +175,25 @@ export class SuperagentHarness {
    */
   getDoctorReport(): DoctorReport | null {
     return this.router.getDoctorReport()
+  }
+
+  /**
+   * 主动推送一次读数快照到 doctorSink；无 doctor 时返回 null（不调用 sink）。
+   * @param options - 可选；runChecks=true 时额外跑六检并作为第二参传入。
+   * @returns 无 doctor 时 null；否则 { report } 或 { report, checks }（条件展开）。
+   */
+  flushDoctor(options?: { runChecks?: boolean }):
+    | { report: DoctorReport }
+    | { report: DoctorReport; checks: DoctorCheckReport }
+    | null {
+    const report = this.getDoctorReport()
+    if (report === null) return null
+    let checks: DoctorCheckReport | undefined
+    if (options?.runChecks === true && this.memory !== undefined) {
+      checks = runDiagnostics(this.memory)
+    }
+    safeEmit(this.doctorSink, report, checks)
+    return checks === undefined ? { report } : { report, checks }
   }
 
   /** Reset the Octop observability counters (test use). */
