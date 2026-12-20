@@ -13,9 +13,6 @@ export type DiagnosticReason =
   | 'merge-requires-scope'
   | 'untrusted-recall-blocked'
 
-/** 已接线（wired）的计数通道：本单所有具名 note 写入的目标。 */
-type WiredReason = Exclude<DiagnosticReason, 'untrusted-recall-blocked'>
-
 /** 通道生产者状态：wired=有生产者；deferred=生产者存在但诊断暂未接计数；absent=预留通道。 */
 export type Producer = 'wired' | 'deferred' | 'absent'
 
@@ -46,9 +43,14 @@ export interface Doctor {
    * @param entries - 成功入库的受影响条数。
    */
   noteImportDowngraded(reason: DowngradeReason | 'merge-requires-scope', entries: number): void
+  /**
+   * 记录一次 recall 中被硬隔离的 untrusted 条数（口径 A，累计）。
+   * @param entries - 本次 recall 同条件命中的被隔离 untrusted 条数。
+   */
+  noteRecallBlockedUntrusted(entries: number): void
 }
 
-type State = Record<WiredReason, number>
+type State = Record<DiagnosticReason, number>
 
 const states = new WeakMap<Doctor, State>()
 
@@ -59,6 +61,7 @@ function initialCounts(): State {
     unsigned: 0,
     'unknown-key': 0,
     'merge-requires-scope': 0,
+    'untrusted-recall-blocked': 0,
   }
 }
 
@@ -67,7 +70,7 @@ function freezeChannel(producer: Producer, count: number | null): ChannelStat {
 }
 
 /**
- * 创建诊断累加器。初态：五通道 wired+count:0，untrusted-recall-blocked=deferred+count:null。
+ * 创建诊断累加器。初态：全部六通道 wired+count:0。
  * @returns 可写入的 Doctor（读取请用 {@link runDoctor}）。
  */
 export function createDoctor(): Doctor {
@@ -79,13 +82,16 @@ export function createDoctor(): Doctor {
     noteImportDowngraded(reason, entries) {
       state[reason] += entries
     },
+    noteRecallBlockedUntrusted(entries) {
+      state['untrusted-recall-blocked'] += entries
+    },
   }
   states.set(doctor, state)
   return doctor
 }
 
 /**
- * 空实现：与 createDoctor 初态同构报告（五通道 wired/0、recall deferred/null），但忽略所有 note。
+ * 空实现：与 createDoctor 初态同构报告（六通道 wired/0），但忽略所有 note。
  * @returns 忽略写入的 Doctor（用于缺省注入/对照）。
  */
 export function createNoopDoctor(): Doctor {
@@ -94,6 +100,9 @@ export function createNoopDoctor(): Doctor {
       // 空实现：忽略写入，保持初态以便对照「没接线会漏计」。
     },
     noteImportDowngraded() {
+      // 空实现：忽略写入，保持初态。
+    },
+    noteRecallBlockedUntrusted() {
       // 空实现：忽略写入，保持初态。
     },
   }
@@ -116,7 +125,7 @@ export function runDoctor(doctor: Doctor): DoctorReport {
     unsigned: freezeChannel('wired', state.unsigned),
     'unknown-key': freezeChannel('wired', state['unknown-key']),
     'merge-requires-scope': freezeChannel('wired', state['merge-requires-scope']),
-    'untrusted-recall-blocked': freezeChannel('deferred', null),
+    'untrusted-recall-blocked': freezeChannel('wired', state['untrusted-recall-blocked']),
   }
   return Object.freeze({ channels: Object.freeze(channels) })
 }
