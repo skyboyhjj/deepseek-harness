@@ -201,6 +201,14 @@ export class SuperagentHarness {
     this.metrics.reset()
   }
 
+  /**
+   * Reset the doctor diagnostic counters (test use / explicit).
+   * @returns true 已归零；false 未注入或未知对象（不抛）。
+   */
+  resetDoctor(): boolean {
+    return this.router.resetDoctor()
+  }
+
   /** @returns The replies sent by the channel, in order. */
   get replies() {
     return this.channel.sent

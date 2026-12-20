@@ -12,7 +12,7 @@ import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
 import { SourceAdapter, stripExternalRefs, stripStamp, type SourceMessage } from './source.ts'
 import { queryMem, recall, type MemDb } from './memory.ts'
-import { runDoctor, type Doctor, type DoctorReport } from './portable/doctor.ts'
+import { resetDoctor, runDoctor, type Doctor, type DoctorReport } from './portable/doctor.ts'
 import { safeTick, type OctopMetrics } from './octop-metrics.ts'
 import type {
   AllowedScope,
@@ -304,6 +304,14 @@ export class SuperagentRouter {
    */
   getDoctorReport(): DoctorReport | null {
     return this.doctor === undefined ? null : runDoctor(this.doctor)
+  }
+
+  /**
+   * 归零 doctor 六通道累计计数；未注入 doctor 时返回 false。
+   * @returns true 已归零；false 未注入或未知对象（不抛）。
+   */
+  resetDoctor(): boolean {
+    return this.doctor ? resetDoctor(this.doctor) : false
   }
 
   /**

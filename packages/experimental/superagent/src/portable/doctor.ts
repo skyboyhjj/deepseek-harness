@@ -129,3 +129,17 @@ export function runDoctor(doctor: Doctor): DoctorReport {
   }
   return Object.freeze({ channels: Object.freeze(channels) })
 }
+
+/**
+ * 原地归零某 doctor 的六通道累计计数（wired/0）。
+ * 必须原地清同一 State 对象——note* 闭包捕获该对象引用，
+ * 若替换为新对象会导致闭包写旧、runDoctor 读新、计数静默失效（G1）。
+ * @param doctor - 由 createDoctor/createNoopDoctor 创建的实例。
+ * @returns true 已归零；false 为未知对象或未启用（不抛）。
+ */
+export function resetDoctor(doctor: Doctor): boolean {
+  const state = states.get(doctor)
+  if (state === undefined) return false
+  Object.assign(state, initialCounts())
+  return true
+}
