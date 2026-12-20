@@ -12,6 +12,7 @@ import type { SuperagentEngine } from './engine.ts'
 import type { EngineForMainSession } from './roles.ts'
 import { SourceAdapter, stripExternalRefs, stripStamp, type SourceMessage } from './source.ts'
 import { queryMem, recall, type MemDb } from './memory.ts'
+import { runDoctor, type Doctor, type DoctorReport } from './portable/doctor.ts'
 import { safeTick, type OctopMetrics } from './octop-metrics.ts'
 import type {
   AllowedScope,
@@ -276,15 +277,33 @@ export class SuperagentRouter {
   private readonly sources: SourceAdapter
   private readonly session: EngineForMainSession
 
+  /**
+   * Compose the router over an engine and optional memory, shared recall, and diagnostics.
+   * @param engine - engine whose session roles are wrapped.
+   * @param policy - routing policy (allowlists/scope).
+   * @param caps - modality capability overrides.
+   * @param memory - optional memory database for local recall.
+   * @param recall - optional Octop shared recall options.
+   * @param doctor - optional diagnostic collector created by createDoctor(); absent = zero overhead.
+   */
   constructor(
     engine: SuperagentEngine,
     private readonly policy: RouterPolicy = {},
     private readonly caps: { vision?: boolean } = { vision: false },
     private readonly memory?: MemDb,
     private readonly recall?: RouterRecallOptions,
+    private readonly doctor?: Doctor,
   ) {
     this.sources = new SourceAdapter(engine.forSources())
     this.session = engine.forMainSession()
+  }
+
+  /**
+   * Read a frozen snapshot of collected diagnostics.
+   * @returns Frozen doctor report, or null when no doctor was injected.
+   */
+  getDoctorReport(): DoctorReport | null {
+    return this.doctor === undefined ? null : runDoctor(this.doctor)
   }
 
   /**
@@ -338,7 +357,7 @@ export class SuperagentRouter {
   /** 本地 FTS5 召回（主体，B3b-i 语义不变）。 */
   private localRecall(q: string, repo: string | undefined, chatId: string): { readonly origin: 'derived'; readonly body: string } | undefined {
     if (this.memory === undefined) return undefined
-    const recalled = recall(queryMem(this.memory, q, repo, chatId))
+    const recalled = recall(queryMem(this.memory, q, repo, chatId, this.doctor))
     if (recalled === '') return undefined
     return { origin: 'derived', body: recalled }
   }

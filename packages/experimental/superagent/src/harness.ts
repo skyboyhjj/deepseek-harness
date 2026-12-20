@@ -12,6 +12,7 @@ import { SuperagentRouter, type RouteOutcome, type RouterPolicy } from './router
 import { setMemRawMirror, type MemDb } from './memory.ts'
 import { createOctopCaptureMirror } from './octop-shared-memory.ts'
 import { OctopMetrics, type OctopMetricsSnapshot } from './octop-metrics.ts'
+import { createDoctor, type Doctor, type DoctorReport } from './portable/doctor.ts'
 import type { SourceMessage } from './source.ts'
 import { Channel } from './channel.ts'
 import { WorkerPool, type Worker } from './worker.ts'
@@ -41,6 +42,11 @@ export interface SuperagentHarnessOptions {
   readonly octopRecallTimeoutMs?: number
   /** Enable the Octop observability metrics; defaults to true (pure in-memory, zero cost). */
   readonly octopMetricsEnabled?: boolean
+  /**
+   * Optional diagnostic collector created by createDoctor()/createNoopDoctor().
+   * Explicit injection wins over SUPERAGENT_DIAGNOSTICS; absent falls back to env === '1'.
+   */
+  readonly doctor?: Doctor
   readonly workdir?: Workdir
   readonly worker?: Worker
   readonly channel?: Channel
@@ -90,12 +96,14 @@ export class SuperagentHarness {
       octopEnabled: options.octopEnabled ?? false,
       octopRecallEnabled: options.octopRecallEnabled ?? false,
     })
+    const doctor = options.doctor
+      ?? (process.env.SUPERAGENT_DIAGNOSTICS === '1' ? createDoctor() : undefined)
     this.router = new SuperagentRouter(engine, options.policy, undefined, options.memory, {
       ...(options.octop === undefined ? {} : { octop: options.octop }),
       enabled: options.octopRecallEnabled ?? false,
       timeoutMs: options.octopRecallTimeoutMs ?? 200,
       metrics: this.metrics,
-    })
+    }, doctor)
     if (options.memory !== undefined) {
       setMemRawMirror(options.memory, createOctopCaptureMirror(options.octop, options.octopEnabled ?? false, console.warn, this.metrics))
     }
@@ -151,6 +159,14 @@ export class SuperagentHarness {
   /** @returns A read-only Octop observability metrics snapshot. */
   getOctopMetrics(): OctopMetricsSnapshot {
     return this.metrics.snapshot()
+  }
+
+  /**
+   * Read a frozen snapshot of collected diagnostics.
+   * @returns Frozen doctor report, or null when diagnostics are not enabled.
+   */
+  getDoctorReport(): DoctorReport | null {
+    return this.router.getDoctorReport()
   }
 
   /** Reset the Octop observability counters (test use). */
