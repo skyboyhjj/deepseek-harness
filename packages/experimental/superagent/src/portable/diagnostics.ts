@@ -1,0 +1,160 @@
+/**
+ * Portable diagnostics: A30 六检（诊断面自检）——对 mem_fts / mem_raw / mem_episode 的纯函数快照检查。
+ * 产物与累计计数的 DoctorReport 并列而不合并；默认不自动挂载（同 A30.6 决策 A）。
+ * @module @deepseek-ai/dsh-superagent
+ */
+
+import type { MemDb } from '../memory.ts'
+
+/** 单检状态：通过 / 失败 / 真仓无对应机制而降级。 */
+export type CheckStatus = 'pass' | 'fail' | 'deferred'
+
+/** D1 明细：两源孤儿 id。 */
+export interface D1Detail {
+  /** 非 `ep:` 前缀却无 mem_raw 主键的 fts id。 */
+  readonly rawOrphans: readonly string[]
+  /** `ep:` 前缀却无 mem_episode 主键的 fts id。 */
+  readonly epOrphans: readonly string[]
+}
+
+/** D2 明细：两源行数四元组。 */
+export interface D2Detail {
+  /** mem_fts 中非 `ep:` 前缀行数。 */
+  readonly ftsRaw: number
+  /** mem_raw 行数。 */
+  readonly tblRaw: number
+  /** mem_fts 中 `ep:` 前缀行数。 */
+  readonly ftsEp: number
+  /** mem_episode 行数。 */
+  readonly tblEp: number
+}
+
+/** D3 明细：user_version 值（仅报告）。 */
+export interface D3Detail {
+  /** PRAGMA user_version 当前值。 */
+  readonly userVersion: number
+  /** 说明：真仓无 schema_version 机制，本检只报告。 */
+  readonly note: string
+}
+
+/** D4 明细：integrity_check simple 值。 */
+export interface D4Detail {
+  /** PRAGMA integrity_check 返回值。 */
+  readonly integrity: string
+}
+
+/** 检项抛错兜底明细。 */
+export interface ErrorDetail {
+  /** 错误文本（`String(err)`）。 */
+  readonly error: string
+}
+
+/** 单检结果（detail 按 name 语义取值，无判别字段，测试用 `'x' in detail` 窄化）。 */
+export interface DoctorCheckResult {
+  /** 检项名，如 `D1-fts-orphan`。 */
+  readonly name: string
+  /** 本检状态。 */
+  readonly status: CheckStatus
+  /** 给人看的指引（deferred 项必有）。 */
+  readonly hint?: string
+  /** 机器值明细。 */
+  readonly detail?: D1Detail | D2Detail | D3Detail | D4Detail | ErrorDetail
+}
+
+/** 六检报告。 */
+export interface DoctorCheckReport {
+  /** 按 D1–D6 顺序排列的六项结果。 */
+  readonly checks: ReadonlyArray<DoctorCheckResult>
+  /** 无 fail 即 true（deferred 不算失败）。 */
+  readonly allPassed: boolean
+  /** deferred 项数（区分「未接」与「通过」）。 */
+  readonly deferredCount: number
+}
+
+type CheckOutcome = Omit<DoctorCheckResult, 'name'>
+
+function checkD1(db: MemDb): CheckOutcome {
+  const raw = db.prepare(`
+    SELECT f.id AS id
+    FROM mem_fts f
+    LEFT JOIN mem_raw m ON m.id = CAST(f.id AS INTEGER)
+    WHERE f.id NOT LIKE 'ep:%' AND m.id IS NULL
+  `).all() as Array<{ id: string }>
+  const ep = db.prepare(`
+    SELECT f.id AS id
+    FROM mem_fts f
+    LEFT JOIN mem_episode e ON 'ep:' || e.id = f.id
+    WHERE f.id LIKE 'ep:%' AND e.id IS NULL
+  `).all() as Array<{ id: string }>
+  const rawOrphans = Object.freeze(raw.map(r => r.id))
+  const epOrphans = Object.freeze(ep.map(r => r.id))
+  const status: CheckStatus = rawOrphans.length > 0 || epOrphans.length > 0 ? 'fail' : 'pass'
+  return { status, detail: { rawOrphans, epOrphans } }
+}
+
+function checkD2(db: MemDb): CheckOutcome {
+  const row = db.prepare(`
+    SELECT
+      (SELECT count(*) FROM mem_fts WHERE id NOT LIKE 'ep:%') AS ftsRaw,
+      (SELECT count(*) FROM mem_raw)                          AS tblRaw,
+      (SELECT count(*) FROM mem_fts WHERE id LIKE 'ep:%')     AS ftsEp,
+      (SELECT count(*) FROM mem_episode)                      AS tblEp
+  `).get() as D2Detail
+  const status: CheckStatus = row.ftsRaw !== row.tblRaw || row.ftsEp !== row.tblEp ? 'fail' : 'pass'
+  return {
+    status,
+    detail: { ftsRaw: row.ftsRaw, tblRaw: row.tblRaw, ftsEp: row.ftsEp, tblEp: row.tblEp },
+  }
+}
+
+function checkD3(db: MemDb): CheckOutcome {
+  const userVersion = db.pragma('user_version', { simple: true }) as number
+  return {
+    status: 'pass',
+    detail: { userVersion, note: 'no schema_version mechanism; reported only' },
+  }
+}
+
+function checkD4(db: MemDb): CheckOutcome {
+  const integrity = db.pragma('integrity_check', { simple: true }) as string
+  return { status: integrity === 'ok' ? 'pass' : 'fail', detail: { integrity } }
+}
+
+function runOne(name: string, fn: () => CheckOutcome): DoctorCheckResult {
+  try {
+    const r = fn()
+    if (r.detail !== undefined) Object.freeze(r.detail)
+    return Object.freeze({ name, ...r })
+  } catch (err) {
+    return Object.freeze({ name, status: 'fail', detail: Object.freeze({ error: String(err) }) })
+  }
+}
+
+/**
+ * 对 mem 库跑 D1–D6 自检：D1 FTS 孤儿、D2 FTS 行数一致、D3 schema 版本（仅报告）、
+ * D4 SQLite 完整性、D5 provenance（deferred）、D6 key/scope（deferred）。
+ * 不抛错：单检失败只影响该项，报告与各项均为深冻结快照；不在 openMemDb/wire 自动调用。
+ * @param db - 记忆库句柄。
+ * @returns 深冻结的六检报告（allPassed 为无 fail，deferredCount 为降级项数）。
+ */
+export function runDiagnostics(db: MemDb): DoctorCheckReport {
+  const checks = Object.freeze([
+    runOne('D1-fts-orphan', () => checkD1(db)),
+    runOne('D2-fts-rowcount', () => checkD2(db)),
+    runOne('D3-schema-version', () => checkD3(db)),
+    runOne('D4-integrity', () => checkD4(db)),
+    runOne('D5-provenance', () => ({
+      status: 'deferred',
+      hint: 'no provenance table in schema; provenance is a pure-function projection (portable/provenance.ts). revisit if a provenance table is introduced.',
+    })),
+    runOne('D6-key-scope', () => ({
+      status: 'deferred',
+      hint: 'keys are read-only JSON (policy/keys/trusted-keys.json, trusted-issuers.json) with no scope field; scope lives in manifest only. id_map rewrite deferred to a follow-up.',
+    })),
+  ])
+  return Object.freeze({
+    checks,
+    allPassed: checks.every(c => c.status !== 'fail'),
+    deferredCount: checks.filter(c => c.status === 'deferred').length,
+  })
+}
