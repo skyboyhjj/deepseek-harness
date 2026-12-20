@@ -49,7 +49,7 @@
 | ID | 规范条 | 规范要求 | 代码实测 | 状态 | 处置建议 |
 | --- | --- | --- | --- | --- | --- |
 | A11 | §7.6 | 两级：trusted / untrusted | 四档：`local-verified / trusted-import / trusted-external / untrusted-import`（manifest.ts:28-31）；import 产出三档 `ImportTrust` | 🟠 | 规范吸收 `trusted-external`（外仓）与 `local-verified`（本地默认） |
-| A12 | V11 | 验签失败/未知 key 不拒包 → 强制降级 adopt+封顶 | 分档不同：self 路径 digest 不符或签错 → **抛 `FailClosed` 拒整包**（keys.ts:95,102）；无签名/未知 keyId/锚非 active → `untrusted-import`（keys.ts:96,100-101）；跨仓 issuer 不在白名单/验签失败 → `untrusted-import`（keys.ts:107-110） | 🔴 | 重大语义分歧：先定「签错是拒还是降」；规范 N8 断言与实现测试（N9 签错拒整包）现互斥 |
+| A12 | V11 | 验签失败/未知 key 不拒包 → 强制降级 adopt+封顶 | **已修（PR #38 @ `4fe5048e47`）**：① 规范统一为「签错/摘要不符 → 拒收（FailClosed）；无签/未知 key/锚非 active（含 revoked/superseded）/issuer 不白名单/公钥缺 → 降级 untrusted 封顶 0.4」（v14 V11/V11-R/§7.2/§7.6/§8、v17 §5.4 已回写）；② 代码：`verifyTrust` 返 `VerifyResult{trust, reason?}`，self 与跨仓签错一律 `throw FailClosed('bad-signature')`（跨仓由降提拒），digest 不符先于验签拒；`DowngradeReason = unsigned \| unknown-key`（unknown-key 含未知/非 active/revoked/superseded）；③ `ImportReport.downgraded?{verifyReason?, scopeDowngraded, entries}` 承载降级侧（merge 缺 scope 第五源可并存；全 skip 时 entries:0）；`provenance.ts` 零改动；④ 拒收/降级分布统计挂账 A30(doctor) | ✅ | 已闭环；计数/分布挂账 A30 |
 | A13 | §7.2 | 验签顺序：先 canonical→验签名→再比 digest（顺序钉死，反了合法包被降级） | 代码顺序相反：**先 digest 比对**（不符直接抛）→ 再无签/查锚 → 验签（keys.ts:94-111）；digest 验的是 `payloadRaw` 原始字节 ✅ | 🟠 | 两边都是 Fail-Closed 但错误码不同；建议规范采纳实现顺序（先完整性后身份） |
 | A14 | §7.4 | canonical JSON = 递归键字典序 + 去空白 + 签名自身排除 | `canonicalSignedFields` 仅按 `signedFields` 顶层键排序后 `JSON.stringify`（keys.ts:78-83），无递归排序、无统一转义层；`sourceSignature` 不在 signedFields 内自然不自指 | 🟠 | 跨实现验签真会互不认，须统一 canonicalization 并加跨实现向量测试 |
 | A15 | §3.3 / §7.1 | `signedFields` 必含 `payload_digest`，否则视同无签 | 代码不校验 `signedFields` 内容；缺省为 `[]`，`canonicalSignedFields` 输出 `"{}"`（keys.ts:81） | 🔴 | 补「signedFields 必含 payloadDigest」断言或规范删该硬要求 |
@@ -145,7 +145,8 @@
 ## 五、收口摘要（一眼看）
 
 - 已一致且稳定（可依赖）：manifest 拒绝口径（A02/A03）、safeEntry 与 ZIP 先判后写（A07/A08 前半）、单事务导入（A23）、擦除双签异人（A27）。
-- 方向相反/必须二选一：验签失败是拒整包还是降级（A12）、`signedFields` 是否硬含 payloadDigest（A15）、canonical JSON 实现（A14）。
+- 方向相反/必须二选一：`signedFields` 是否硬含 payloadDigest（A15）、canonical JSON 实现（A14）。
+- 本轮新增闭环：A12（验签失败口径统一：签错/摘要不符拒收、无签/未知 key 降级 + `VerifyResult`/`DowngradeReason` + `ImportReport.downgraded`，PR #38 @ `4fe5048e47`；分布统计挂账 A30）。
 - 规范整块落后代码：conflict_policy / supersede 整节（A18）、source_version（A01）、两级信任（A11）。
 - 本轮新增闭环：A28（应用内 recall 隔离 untrusted + `provenance.ts` 六值判序 + export 复用，PR #36 @ `c050ae6b8f`；计数挂账 A30）。
 - 代码缺、规范已写：ACL（A29）、doctor（A30）、import-report 落盘（A30）、local-self 自签（A16）、N10/N11 测试（A10/A24/A25）。
