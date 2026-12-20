@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { openMemDb } from '../../src/memory.ts'
-import { createDoctor, createNoopDoctor, runDoctor, type Doctor, type DiagnosticReason } from '../../src/portable/doctor.ts'
+import { createDoctor, createNoopDoctor, resetDoctor, runDoctor, type Doctor, type DiagnosticReason } from '../../src/portable/doctor.ts'
 import { importPkg } from '../../src/portable/import.ts'
 import { canonicalSignedFields, type TrustedKeys } from '../../src/portable/keys.ts'
 import { HMPKG_SCHEMA_VERSION, type PortableManifest } from '../../src/portable/manifest.ts'
@@ -287,5 +287,62 @@ describe('portable doctor（A30 诊断面）', () => {
       noteImportDowngraded() {},
     }
     expect(() => runDoctor(fake)).toThrow(TypeError)
+  })
+
+  it('N1 resetDoctor：计数后归零六通道全 wired/0', () => {
+    const d = createDoctor()
+    d.noteImportRejected('bad-signature')
+    d.noteRecallBlockedUntrusted(2)
+    expect(runDoctor(d).channels['bad-signature']).toEqual({ producer: 'wired', count: 1 })
+    expect(runDoctor(d).channels['untrusted-recall-blocked']).toEqual({ producer: 'wired', count: 2 })
+    expect(resetDoctor(d)).toBe(true)
+    for (const key of ['bad-signature', 'digest-mismatch', 'unsigned', 'unknown-key', 'merge-requires-scope', 'untrusted-recall-blocked'] as const) {
+      expect(runDoctor(d).channels[key]).toEqual({ producer: 'wired', count: 0 })
+    }
+  })
+
+  it('N2 reset 后 note 仍生效：count 从 1 起（G1 原地清 State）', () => {
+    const d = createDoctor()
+    d.noteImportRejected('bad-signature')
+    expect(runDoctor(d).channels['bad-signature'].count).toBe(1)
+    expect(resetDoctor(d)).toBe(true)
+    expect(runDoctor(d).channels['bad-signature'].count).toBe(0)
+    d.noteImportRejected('digest-mismatch')
+    expect(runDoctor(d).channels['digest-mismatch'].count).toBe(1)
+    d.noteImportRejected('bad-signature')
+    expect(runDoctor(d).channels['bad-signature'].count).toBe(1)
+    expect(resetDoctor(d)).toBe(true)
+    d.noteRecallBlockedUntrusted(1)
+    expect(runDoctor(d).channels['untrusted-recall-blocked'].count).toBe(1)
+  })
+
+  it('N3 resetDoctor 对非工厂 doctor 返回 false 不抛', () => {
+    const fake: Doctor = {
+      noteImportRejected() {},
+      noteImportDowngraded() {},
+      noteRecallBlockedUntrusted() {},
+    }
+    expect(resetDoctor(fake)).toBe(false)
+  })
+
+  it('N4 resetDoctor 对 noop doctor 返回 true 且读数仍全 0', () => {
+    const noop = createNoopDoctor()
+    expect(resetDoctor(noop)).toBe(true)
+    for (const key of ['bad-signature', 'digest-mismatch', 'unsigned', 'unknown-key', 'merge-requires-scope', 'untrusted-recall-blocked'] as const) {
+      expect(runDoctor(noop).channels[key]).toEqual({ producer: 'wired', count: 0 })
+    }
+  })
+
+  it('N5 reset 后旧快照不变、新快照 0 且冻结', () => {
+    const d = createDoctor()
+    d.noteRecallBlockedUntrusted(2)
+    const before = runDoctor(d)
+    expect(before.channels['untrusted-recall-blocked'].count).toBe(2)
+    expect(resetDoctor(d)).toBe(true)
+    expect(before.channels['untrusted-recall-blocked'].count).toBe(2)
+    expect(Object.isFrozen(before)).toBe(true)
+    expect(Object.isFrozen(before.channels)).toBe(true)
+    expect(Object.isFrozen(before.channels['untrusted-recall-blocked'])).toBe(true)
+    expect(runDoctor(d).channels['untrusted-recall-blocked'].count).toBe(0)
   })
 })
