@@ -16,6 +16,7 @@ import { verifyTrust, type DowngradeReason, type TrustedIssuers, type TrustedKey
 import { FailClosed, parseManifest, type ImportTrust, type PortableManifest } from './manifest.ts'
 import { normalize, type Normalized } from './normalizer.ts'
 import { stageZip } from './stage.ts'
+import { recordImportAudit } from './import-audit.ts'
 
 /** 分档封顶：untrusted=0.4（对齐召回门），trusted/trusted-external=0.5（本地原文档/外仓验签过），全 <0.7 立法线。 */
 const CAP: Readonly<Record<ImportTrust, number>> = {
@@ -74,9 +75,11 @@ export interface ImportOptions {
 export function importPkg(db: MemDb, zip: Buffer, opts: ImportOptions): ImportReport {
   if (CANARY_MARKERS.length === 0) throw new FailClosed('canary-markers-empty')
   const stageDir = mkdtempSync(join(tmpdir(), 'hmpkg-'))
+  let manifestSrc: string | undefined
   try {
     stageZip(zip, stageDir)
     const m = parseManifest(readManifest(stageDir))
+    manifestSrc = m.source
     const payloadRaw = readPayloadRaw(stageDir)
     let trust: ImportTrust
     let verifyReason: DowngradeReason | undefined
@@ -155,7 +158,37 @@ export function importPkg(db: MemDb, zip: Buffer, opts: ImportOptions): ImportRe
         opts.doctor?.noteImportDowngraded('merge-requires-scope', report.downgraded.entries)
       }
     }
+    if (process.env.SUPERAGENT_IMPORT_AUDIT === '1') {
+      const downgraded = report.downgraded
+      recordImportAudit(db, {
+        status: report.skipped > 0 || downgraded !== undefined ? 'partial' : 'success',
+        source: m.source,
+        trust: report.trust,
+        imported: report.imported,
+        skipped: report.skipped,
+        operator: opts.by,
+        payloadType: m.payloadType,
+        schemaVersion: String(m.schemaVersion),
+        importSemantics: m.importSemantics,
+        packageCreatedAt: m.createdAt,
+        ...(downgraded?.verifyReason === undefined ? {} : { downgradeReason: downgraded.verifyReason }),
+        ...(downgraded?.entries === undefined ? {} : { downgradeEntries: downgraded.entries }),
+        ...(downgraded?.scopeDowngraded !== true ? {} : { detail: JSON.stringify({ scopeDowngraded: true }) }),
+      })
+    }
     return report
+  } catch (err) {
+    if (process.env.SUPERAGENT_IMPORT_AUDIT === '1') {
+      recordImportAudit(db, {
+        status: 'failed',
+        ...(manifestSrc === undefined ? {} : { source: manifestSrc }),
+        operator: opts.by,
+        errorCode: err instanceof FailClosed ? err.code : 'import-failed',
+        errorMessage: String(err),
+        detail: JSON.stringify({ phase: manifestSrc ? 'post-parse' : 'pre-parse' }),
+      })
+    }
+    throw err
   } finally {
     rmSync(stageDir, { recursive: true, force: true })
   }
