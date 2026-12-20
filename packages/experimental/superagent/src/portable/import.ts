@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ensureErasureTable } from '../erasure.ts'
 import { appendJournal, insertMemRaw, type MemDb } from '../memory.ts'
+import type { Doctor } from './doctor.ts'
 import { PAYLOAD_ENTRY } from './export.ts'
 import { verifyTrust, type DowngradeReason, type TrustedIssuers, type TrustedKeys } from './keys.ts'
 import { FailClosed, parseManifest, type ImportTrust, type PortableManifest } from './manifest.ts'
@@ -51,21 +52,44 @@ export interface ImportReport {
   readonly downgraded?: DowngradeInfo
 }
 
+/** importPkg 选项：导入者身份、测试注入用密钥/白名单、可选诊断累加器。 */
+export interface ImportOptions {
+  /** 导入者身份（审计用）。 */
+  readonly by: 'human'
+  /** 测试注入用公钥库；缺省用 TRUSTED_KEYS。 */
+  readonly trustedKeys?: TrustedKeys
+  /** 测试注入用外仓白名单；缺省用 TRUSTED_ISSUERS。 */
+  readonly trustedIssuers?: TrustedIssuers
+  /** 可选诊断累加器；缺省不计数、行为不变。 */
+  readonly doctor?: Doctor
+}
+
 /**
  * 导入一个 .hmpkg。验签 → normalize → 逐条写原语 + canary 扫 body + id_map 判重。
  * @param db - 记忆库句柄。
  * @param zip - .hmpkg 字节。
- * @param opts - 导入者 + 可选公钥库（测试注入用）。
+ * @param opts - 导入者 + 可选公钥/白名单注入 + 可选诊断累加器。
  * @returns 导入回执。
  */
-export function importPkg(db: MemDb, zip: Buffer, opts: { by: 'human'; trustedKeys?: TrustedKeys; trustedIssuers?: TrustedIssuers }): ImportReport {
+export function importPkg(db: MemDb, zip: Buffer, opts: ImportOptions): ImportReport {
   if (CANARY_MARKERS.length === 0) throw new FailClosed('canary-markers-empty')
   const stageDir = mkdtempSync(join(tmpdir(), 'hmpkg-'))
   try {
     stageZip(zip, stageDir)
     const m = parseManifest(readManifest(stageDir))
     const payloadRaw = readPayloadRaw(stageDir)
-    const { trust, reason: verifyReason } = verifyTrust(m, payloadRaw, opts.trustedKeys, opts.trustedIssuers)
+    let trust: ImportTrust
+    let verifyReason: DowngradeReason | undefined
+    try {
+      const verified = verifyTrust(m, payloadRaw, opts.trustedKeys, opts.trustedIssuers)
+      trust = verified.trust
+      verifyReason = verified.reason
+    } catch (e) {
+      if (e instanceof FailClosed && (e.code === 'bad-signature' || e.code === 'digest-mismatch')) {
+        opts.doctor?.noteImportRejected(e.code)
+      }
+      throw e
+    }
     if (m.importSemantics === 'adopt' && m.scope === undefined) throw new FailClosed('adopt-requires-scope')
     const scopeDowngraded = m.importSemantics === 'merge' && m.scope === undefined
     const effectiveTrust: ImportTrust = scopeDowngraded ? 'untrusted-import' : trust
@@ -122,7 +146,16 @@ export function importPkg(db: MemDb, zip: Buffer, opts: { by: 'human'; trustedKe
       }
       return report
     })
-    return tx()
+    const report = tx()
+    if (report.downgraded !== undefined) {
+      if (report.downgraded.verifyReason !== undefined) {
+        opts.doctor?.noteImportDowngraded(report.downgraded.verifyReason, report.downgraded.entries)
+      }
+      if (report.downgraded.scopeDowngraded) {
+        opts.doctor?.noteImportDowngraded('merge-requires-scope', report.downgraded.entries)
+      }
+    }
+    return report
   } finally {
     rmSync(stageDir, { recursive: true, force: true })
   }
