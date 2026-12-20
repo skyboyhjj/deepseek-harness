@@ -118,7 +118,7 @@ describe('portable 红队：迁移层毒串与 provenance', () => {
   it('N8 伪造 source 无签名 → 判定不读 source 一字，untrusted', () => {
     const payload = payloadOf([{ foreignId: 'f-1', body: 'x' }])
     const m = baseManifest(payload, { source: 'dsh-official' })
-    expect(verifyTrust(m, payload)).toBe('untrusted-import')
+    expect(verifyTrust(m, payload)).toEqual({ trust: 'untrusted-import', reason: 'unsigned' })
   })
 
   it('N9 签错 → 拒整包（不降级）', () => {

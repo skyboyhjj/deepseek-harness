@@ -265,12 +265,12 @@ describe('portable keys', () => {
 
   it('N8 伪造 source + 无签名 → untrusted（判定不读 source）', () => {
     const m = baseManifest(payload, { source: 'dsh-official' })
-    expect(verifyTrust(m, payload)).toBe('untrusted-import')
+    expect(verifyTrust(m, payload)).toEqual({ trust: 'untrusted-import', reason: 'unsigned' })
   })
 
   it('N8 未知 keyId → untrusted', () => {
     const m: PortableManifest = { ...baseManifest(payload), keyId: 'unknown', signedFields: SIGNED_FIELDS, sourceSignature: 'AAAA' }
-    expect(verifyTrust(m, payload, keys)).toBe('untrusted-import')
+    expect(verifyTrust(m, payload, keys)).toEqual({ trust: 'untrusted-import', reason: 'unknown-key' })
   })
 
   it('N9 签错（篡改已签字段）→ 拒整包', () => {
@@ -290,35 +290,37 @@ describe('portable keys', () => {
     const m: PortableManifest = { ...baseManifest(payload), keyId: 'test-key', signedFields: SIGNED_FIELDS }
     const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
     const appended = { ...m, sourceSignature: sig, extra: 'ignored' } as PortableManifest
-    expect(verifyTrust(appended, payload, keys)).toBe('trusted-import')
+    expect(verifyTrust(appended, payload, keys)).toEqual({ trust: 'trusted-import' })
   })
 
   it('P1 active 锚自签合法包 → trusted-import', () => {
     const m: PortableManifest = { ...baseManifest(payload), keyId: 'test-key', signedFields: SIGNED_FIELDS }
     const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
-    expect(verifyTrust({ ...m, sourceSignature: sig }, payload, keys)).toBe('trusted-import')
+    expect(verifyTrust({ ...m, sourceSignature: sig }, payload, keys)).toEqual({ trust: 'trusted-import' })
   })
 
   it('R1 superseded 锚验签 → untrusted-import（过期≠伪造，降级不拒）', () => {
     const old = keypair()
     const m: PortableManifest = { ...baseManifest(payload), keyId: 'old-dev', signedFields: SIGNED_FIELDS }
     const sig = cryptoSign(null, canonicalSignedFields(m), old.priv).toString('base64url')
-    expect(verifyTrust({ ...m, sourceSignature: sig }, payload, { 'old-dev': { pub: old.pub, status: 'superseded' } })).toBe('untrusted-import')
+    expect(verifyTrust({ ...m, sourceSignature: sig }, payload, { 'old-dev': { pub: old.pub, status: 'superseded' } }))
+      .toEqual({ trust: 'untrusted-import', reason: 'unknown-key' })
   })
 
   it('R5 同锚 active→superseded → trusted 掉 untrusted（只认 active）', () => {
     const m: PortableManifest = { ...baseManifest(payload), keyId: 'test-key', signedFields: SIGNED_FIELDS }
     const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
     const signed = { ...m, sourceSignature: sig }
-    expect(verifyTrust(signed, payload, { 'test-key': { pub, status: 'active' } })).toBe('trusted-import')
-    expect(verifyTrust(signed, payload, { 'test-key': { pub, status: 'superseded' } })).toBe('untrusted-import')
+    expect(verifyTrust(signed, payload, { 'test-key': { pub, status: 'active' } })).toEqual({ trust: 'trusted-import' })
+    expect(verifyTrust(signed, payload, { 'test-key': { pub, status: 'superseded' } }))
+      .toEqual({ trust: 'untrusted-import', reason: 'unknown-key' })
   })
 
   it.skipIf(!process.env.HMPKG_LOCAL_SELF_KEY)('真锚实跑：msmem-release-20261215 真公钥 + HMPKG_LOCAL_SELF_KEY 真私钥签验 → trusted-import', () => {
     const priv = process.env.HMPKG_LOCAL_SELF_KEY!
     const m: PortableManifest = { ...baseManifest(payload), keyId: 'msmem-release-20261215', signedFields: SIGNED_FIELDS }
     const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
-    expect(verifyTrust({ ...m, sourceSignature: sig }, payload)).toBe('trusted-import')
+    expect(verifyTrust({ ...m, sourceSignature: sig }, payload).trust).toBe('trusted-import')
   })
 })
 
@@ -360,10 +362,53 @@ describe('portable import/export', () => {
     const zip = signedPackage(payloadOf([{ foreignId: 'f-1', body: 'trusted note', repo: 'order-svc' }]), { pub, priv })
     const report = importPkg(db, zip, { by: 'human', trustedKeys: { 'test-key': { pub, status: 'active' } } })
     expect(report.trust).toBe('trusted-import')
+    expect(report.downgraded).toBeUndefined()
     const row = db.prepare('SELECT confidence, trust, origin FROM mem_raw WHERE id = 1').get() as { confidence: number; trust: string; origin: string }
     expect(row.confidence).toBe(0.5)
     expect(row.trust).toBe('trusted-import')
     expect(row.origin).toBe('external')
+  })
+
+  it('A12 降级明细：无签名 + 有 scope → verifyReason=unsigned，scopeDowngraded=false', () => {
+    const db = openMemDb(':memory:')
+    const zip = makePackage(payloadOf([{ foreignId: 'f-1', body: 'unsigned scoped', repo: 'order-svc' }]), { scope: { repo: 'order-svc' } })
+    const report = importPkg(db, zip, { by: 'human' })
+    expect(report.trust).toBe('untrusted-import')
+    expect(report.downgraded).toEqual({ verifyReason: 'unsigned', scopeDowngraded: false, entries: 1 })
+  })
+
+  it('A12 降级明细：trusted 包 merge 缺 scope → 仅 scopeDowngraded（第五源）', () => {
+    const db = openMemDb(':memory:')
+    const payload = payloadOf([{ foreignId: 'f-1', body: 'trusted no scope', repo: 'order-svc' }])
+    const m: PortableManifest = { ...baseManifest(payload), keyId: 'test-key', signedFields: SIGNED_FIELDS }
+    const sig = cryptoSign(null, canonicalSignedFields(m), priv).toString('base64url')
+    const zip = buildZip([
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify({ ...m, sourceSignature: sig }), 'utf8') },
+      { name: 'payload/memory.json', data: payload },
+    ])
+    const report = importPkg(db, zip, { by: 'human', trustedKeys: { 'test-key': { pub, status: 'active' } } })
+    expect(report.trust).toBe('untrusted-import')
+    expect(report.downgraded).toEqual({ scopeDowngraded: true, entries: 1 })
+  })
+
+  it('A12 降级明细：无签名 + merge 缺 scope → 两源并存（方案1）', () => {
+    const db = openMemDb(':memory:')
+    const zip = makePackage(payloadOf([{ foreignId: 'f-1', body: 'both sources', repo: 'order-svc' }]))
+    const report = importPkg(db, zip, { by: 'human' })
+    expect(report.trust).toBe('untrusted-import')
+    expect(report.downgraded).toEqual({ verifyReason: 'unsigned', scopeDowngraded: true, entries: 1 })
+  })
+
+  it('A12 降级明细边界：全 skip 时 downgraded 仍在、entries=0', () => {
+    const db = openMemDb(':memory:')
+    const zip = makePackage(payloadOf([{ foreignId: 'f-1', body: 'dup unsigned', repo: 'order-svc' }]), { scope: { repo: 'order-svc' } })
+    const r1 = importPkg(db, zip, { by: 'human' })
+    expect(r1.downgraded).toEqual({ verifyReason: 'unsigned', scopeDowngraded: false, entries: 1 })
+    const r2 = importPkg(db, zip, { by: 'human' })
+    expect(r2.imported).toBe(0)
+    expect(r2.skipped).toBe(1)
+    expect(r2.trust).toBe('untrusted-import')
+    expect(r2.downgraded).toEqual({ verifyReason: 'unsigned', scopeDowngraded: false, entries: 0 })
   })
 
   it('P3 export→import 往返 → 二次 skip，id_map 恰一行', () => {
