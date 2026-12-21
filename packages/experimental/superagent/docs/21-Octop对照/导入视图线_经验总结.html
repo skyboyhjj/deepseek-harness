@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>导入视图线 · 经验总结</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a;
+    --txt:#e6e8ec; --muted:#9aa3b2; --accent:#5ea0ff; --accent2:#7ee0b8;
+    --warn:#ffcf6b; --red:#ff7a7a; --purple:#c79bff; --ok:#7ee0b8;
+    --code:#0b0d11; --chip:#232833;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.7;font-size:15px}
+  .wrap{max-width:960px;margin:0 auto;padding:0 22px 80px}
+  header{padding:52px 0 30px;border-bottom:1px solid var(--line);margin-bottom:8px}
+  h1{font-size:27px;margin:0 0 10px;letter-spacing:.3px}
+  .sub{color:var(--muted);font-size:14.5px;max-width:760px}
+  .meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  .chip{background:var(--chip);border:1px solid var(--line);border-radius:20px;
+    padding:4px 12px;font-size:12.5px;color:var(--muted)}
+  .chip b{color:var(--accent2)}
+  nav{position:sticky;top:0;background:rgba(15,17,21,.92);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line);z-index:10;padding:10px 0;margin-bottom:26px}
+  nav .wrap{padding:0 22px;display:flex;gap:6px;flex-wrap:wrap}
+  nav a{color:var(--muted);text-decoration:none;font-size:12.5px;padding:5px 10px;
+    border-radius:7px;transition:.15s}
+  nav a:hover{color:var(--txt);background:var(--panel2)}
+  section{margin:34px 0;scroll-margin-top:64px}
+  h2{font-size:20px;margin:0 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .n{color:var(--accent);font-size:14px;font-weight:700;
+    background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+  .lead{color:var(--muted);font-size:14px;margin:0 0 16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:18px 20px;margin:12px 0}
+  .card h3{margin:0 0 8px;font-size:15.5px}
+  .card p{margin:6px 0;color:#d6dae1}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:680px){.grid{grid-template-columns:1fr}}
+  .kill{border-left:3px solid var(--red)}
+  .keep{border-left:3px solid var(--ok)}
+  .key{border-left:3px solid var(--accent)}
+  .warnbox{border-left:3px solid var(--warn)}
+  ul{margin:8px 0;padding-left:20px}
+  li{margin:5px 0}
+  .tag{font-size:11.5px;padding:2px 8px;border-radius:5px;font-weight:600;
+    background:var(--panel2);border:1px solid var(--line);color:var(--muted);margin-left:6px}
+  .tag.r{color:var(--red);border-color:#3a2424}
+  .tag.g{color:var(--ok);border-color:#1f3a2e}
+  .tag.b{color:var(--accent);border-color:#23344a}
+  code{background:#0b0d11;border:1px solid var(--line);border-radius:4px;
+    padding:1px 6px;font-size:12.5px;color:#e0b0ff;
+    font-family:"SF Mono",Menlo,Consolas,monospace}
+  pre{background:var(--code);border:1px solid var(--line);border-radius:8px;
+    padding:14px 16px;overflow-x:auto;font-size:12.5px;line-height:1.6}
+  pre code{background:none;border:none;padding:0;color:#c9d1d9}
+  .flow{display:flex;flex-direction:column;gap:0}
+  .step{display:flex;gap:14px;position:relative;padding-bottom:18px}
+  .step:last-child{padding-bottom:0}
+  .step::before{content:"";position:absolute;left:11px;top:26px;bottom:0;width:2px;background:var(--line)}
+  .step:last-child::before{display:none}
+  .dot{flex:0 0 24px;height:24px;border-radius:50%;background:var(--panel2);
+    border:2px solid var(--accent);display:flex;align-items:center;justify-content:center;
+    font-size:11px;font-weight:700;color:var(--accent);z-index:1}
+  .step .body{flex:1}
+  .step .body h4{margin:2px 0 4px;font-size:14.5px}
+  .step .body p{margin:2px 0;color:var(--muted);font-size:13.5px}
+  .pr{font-family:monospace;color:var(--accent2);font-weight:600}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--accent);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  td{color:#d6dae1}
+  .yn{font-weight:700}
+  .y{color:var(--ok)} .n{color:var(--muted)}
+  .quote{border-left:3px solid var(--purple);padding:8px 14px;color:#cbb9e0;
+    font-style:italic;margin:10px 0;background:rgba(199,155,255,.05);border-radius:0 8px 8px 0}
+  .redline{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px dashed var(--line)}
+  .redline:last-child{border:none}
+  .redline .ic{flex:0 0 26px;height:26px;border-radius:6px;background:#3a1f1f;color:var(--red);
+    display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+  footer{margin-top:50px;padding-top:20px;border-top:1px solid var(--line);
+    color:var(--muted);font-size:12.5px;text-align:center}
+  .big{font-size:15px;color:var(--txt)}
+  .hl{color:var(--accent2);font-weight:600}
+  .hlw{color:var(--warn);font-weight:600}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>导入视图线 · 经验总结</h1>
+  <p class="sub">从"补一个 N11 边界测试"挖到跨源墓碑与 A16 身份语义，最终沉淀为 8 个 PR + 一份判例复盘。真正的资产不是代码，是<b class="hl">判断纪律</b>。</p>
+  <div class="meta">
+    <span class="chip">主线 <b>#61–#68</b></span>
+    <span class="chip">裁决 <b>5</b></span>
+    <span class="chip">能力层 <b>3 PR</b></span>
+    <span class="chip">代码 <b>零判定侵入</b></span>
+    <span class="chip">判例 <b>已进 SOP</b></span>
+  </div>
+</header>
+
+<nav><div class="wrap">
+  <a href="#arc">主线</a>
+  <a href="#lessons">5条硬经验</a>
+  <a href="#discipline">判断纪律</a>
+  <a href="#redline">三红线</a>
+  <a href="#precision">精度口径</a>
+  <a href="#eng">工程方法</a>
+  <a href="#checklist">复用清单</a>
+</div></nav>
+
+<div class="wrap">
+
+<section id="arc">
+  <h2><span class="n">00</span> 主线：一条测试需求如何长成一次判例</h2>
+  <p class="lead">每一步都是"本该收工，却挖出更深事实"，最终把技术探索转成可复用资产。</p>
+  <div class="flow">
+    <div class="step"><div class="dot">1</div><div class="body">
+      <h4>起点：补 N11 墓碑复活边界测试</h4>
+      <p>以为是小活，读解中发现核心已由 X5 覆盖 → 转为"排除说明"。</p>
+    </div></div>
+    <div class="step"><div class="dot">2</div><div class="body">
+      <h4>挖出跨源墓碑 / 身份锚问题</h4>
+      <p>顺着墓碑语义挖到数据源身份、local-self 自签（A16 甲）。</p>
+    </div></div>
+    <div class="step"><div class="dot">3</div><div class="body">
+      <h4>裁决闭环 <span class="pr">#61–#64</span></h4>
+      <p>跨源墓碑/身份锚 CLOSED、A16 甲 CLOSED（技术可行被语义否决）。</p>
+    </div></div>
+    <div class="step"><div class="dot">4</div><div class="body">
+      <h4>方法论沉淀 <span class="pr">#65</span></h4>
+      <p>《复盘_跨源墓碑与A16线的判断纪律》归档，判例进 SOP「评审型单适配」。</p>
+    </div></div>
+    <div class="step"><div class="dot">5</div><div class="body">
+      <h4>导入视图能力层 <span class="pr">#66 纯函数 → #67 query → #68 flow验证</span></h4>
+      <p>解释面纯函数 + 只读聚合 + 真库端到端验证，全程零判定改动、零接线投产。</p>
+    </div></div>
+  </div>
+</section>
+
+<section id="lessons">
+  <h2><span class="n">01</span> 五条最锋利的经验</h2>
+  <div class="card key">
+    <h3>① 先问"该不该"，再问"能不能" <span class="tag b">owner&need 前置</span></h3>
+    <p>全仓 <code>src/</code> <b class="hl">0 个</b> <code>importPkg</code> 生产调用方 —— 这个事实一摆，"接线投产"就是伪命题。能力做得再漂亮，没有消费方就不该宣称"运行时生效"。三种死法要分清：<span class="tag r">技术不可行</span><span class="tag r">技术可行被语义否决</span><span class="tag r">可行但该不该做存疑</span>。</p>
+  </div>
+  <div class="card key">
+    <h3>② 验证 ≠ 接线</h3>
+    <p>验证 = <b class="hl">盖章"已跑通"</b>（可做、低风险、不碰生产）。接线 = <b class="hlw">推上生产线</b>（需真实消费方，是产品/集成决策）。把这对拆开，"要不要做"立刻清晰：<b>验，但不接</b>。</p>
+  </div>
+  <div class="card key">
+    <h3>③ 沙盒绿 ≠ 真仓过</h3>
+    <p>这一线被真仓门禁抓出的：strict tsc 的 <code>noUncheckedIndexedAccess</code>（TS2532）、oxlint 禁 <code>!</code>、per-file 100% 覆盖率、vitest 收集规则（<code>*.e2e.spec.ts</code> 会被当单测）。沙盒 selfcheck 永远只是<b>逻辑镜像</b>，必须留"真仓实跑"。</p>
+  </div>
+  <div class="card key">
+    <h3>④ 防"空测"比写测试更难</h3>
+    <p>E7 若靠签名错抛错 → 回滚是必然的，验不出东西；E2 若单条 erased → 退化成 isolated。有价值的测试要<b class="hl">显式构造到边界</b>：tx 内"先写 journal 后抛"验回滚；连续低 id + <code>ratio&gt;0.3</code> 与门验 suspected。否则覆盖率 100% 也是自欺。</p>
+  </div>
+  <div class="card key">
+    <h3>⑤ 精度口径是资产的一部分</h3>
+    <p>"能力层已验证"≠"运行时生效"；"已知限制"≠"待修缺陷"；"技术可行被语义否决"≠"技术不可行"；"只关甲"≠"关闭 A16"。措辞不是咬文嚼字，是防止后人误判项目状态。</p>
+  </div>
+</section>
+
+<section id="discipline">
+  <h2><span class="n">02</span> 判断纪律（已进 SOP）</h2>
+  <div class="grid">
+    <div class="card kill">
+      <h3>该杀的念头</h3>
+      <ul>
+        <li>为<b>无消费方</b>的能力挂 barrel、宣称"生效"</li>
+        <li>把"验证"包装成"接线完成"</li>
+        <li>写死后人对账数字（如写死 449）</li>
+        <li>靠必然发生的错误"验"回滚</li>
+        <li>用 <code>!</code> / 放宽类型绕过 strict</li>
+      </ul>
+    </div>
+    <div class="card keep">
+      <h3>该守的动作</h3>
+      <ul>
+        <li>开工前先答"谁调它、结果给谁看"</li>
+        <li>能力层 / 投产接线<b>分单、分期</b></li>
+        <li>对账一律 <code>基线+N，以实跑为准</code></li>
+        <li>测试显式构造到边界与门</li>
+        <li>每步真仓实跑门禁再开 PR</li>
+      </ul>
+    </div>
+  </div>
+  <div class="quote">"验证是给能力层盖'已跑通'的章，接线是把它推上生产线；现在只盖第一个章。"</div>
+</section>
+
+<section id="redline">
+  <h2><span class="n">03</span> 贯穿全程的三红线</h2>
+  <div class="card">
+    <div class="redline"><div class="ic">闸</div><div>
+      <b>不碰墓碑硬闸、不改判定</b> —— <code>import.ts:108</code> 硬闸、ImportReport / doctor / audit 一律不动；能力层只在导入外侧做只读观察。
+    </div></div>
+    <div class="redline"><div class="ic">墓</div><div>
+      <b>不泄墓碑、输入不引入 mem_erasure</b> —— 视图输出只含 <code>foreignId/cause</code>，V6/E8 红队钉死 14 项敏感词（camel+snake）零出现。
+    </div></div>
+    <div class="redline"><div class="ic">绕</div><div>
+      <b>不执行 ID 重排、不给绕过开关</b> —— 只建议口径，不提供任何"跳过检查"的后门。
+    </div></div>
+  </div>
+</section>
+
+<section id="precision">
+  <h2><span class="n">04</span> 精度口径对照</h2>
+  <table>
+    <tr><th>不写（误判源）</th><th>要写（精确态）</th></tr>
+    <tr><td>运行时生效 / 已接线</td><td class="y">能力层已验证 / 能力层交付</td></tr>
+    <tr><td>待修缺陷</td><td class="y">已知限制（unexplained 是正常口径）</td></tr>
+    <tr><td>技术不可行</td><td class="y">技术可行被语义否决</td></tr>
+    <tr><td>关闭 A16</td><td class="y">只关 A16 甲，本体仍活挂账</td></tr>
+    <tr><td>纯文档/测试 PR</td><td class="y">生产纯函数新增（零判定/零写入）</td></tr>
+    <tr><td>441+8=449（写死）</td><td class="y">基线+N，以实跑为准</td></tr>
+  </table>
+</section>
+
+<section id="eng">
+  <h2><span class="n">05</span> 可复用的工程方法</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>沙盒→真仓 双层验证</h3>
+      <p>沙盒 <code>node:sqlite</code> 逻辑镜像快速迭代（selfcheck），真仓用真 <code>openMemDb</code> + strict tsc + 覆盖率门禁 + oxlint 收口。<b>两层都绿才算数。</b></p>
+    </div>
+    <div class="card">
+      <h3>PR 序列纪律</h3>
+      <p>判例(docs) → 纯函数(feat) → query(feat) → 验证(test) 分单；<code>merge --no-squash</code>；每次核 merge 父提交 = 基锚 + head；基锚漂移先 <code>pull --ff-only</code>。</p>
+    </div>
+    <div class="card">
+      <h3>不可达分支 → 挂覆盖率</h3>
+      <p>去重过滤器 <code>seen.has</code> 恒 false、空数组守卫恒不进 —— 这类死分支会让 per-file 100% 挂掉，删掉或改成真可触发。</p>
+    </div>
+    <div class="card">
+      <h3>命名守收集规则</h3>
+      <p><code>*.e2e.spec.ts</code> 会被根配置当单测收集、又不被 e2e config 认 → 归单测的回归用例命名 <code>*.flow.spec.ts</code>，避免计数错位。</p>
+    </div>
+  </div>
+</section>
+
+<section id="checklist">
+  <h2><span class="n">06</span> 下次接手：复用清单</h2>
+  <div class="card">
+    <h3>接到"评审型单 / 能力层"需求时，按顺序问</h3>
+    <ul>
+      <li><b>该不该做</b>：谁调它？结果给谁看？要不要解释"为什么少"？（三问答"要"才进接线）</li>
+      <li><b>是真接线还是能力层</b>：有真实生产消费方吗？没有 → 只做能力层，不宣称生效。</li>
+      <li><b>红线自查</b>：碰硬闸了吗？泄墓碑了吗？给绕过开关了吗？</li>
+      <li><b>测试真实吗</b>：每个"边界"用例是真构造到与门，还是靠必然错误凑绿？</li>
+      <li><b>口径精确吗</b>：对账写死数字了吗？把"能力"写成"生效"了吗？</li>
+      <li><b>真仓过门禁了吗</b>：strict tsc / coverage 100% / oxlint / verify-export-jsdoc / diff --check。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>仍活挂账（卡决策，非待办）</h3>
+    <table>
+      <tr><th>挂账</th><th>触发条件</th></tr>
+      <tr><td>A16 本体</td><td>产品重新评估身份语义</td></tr>
+      <tr><td>路径 B（内容摘要判重）</td><td>需另立单 + 合规评审</td></tr>
+      <tr><td>A29 ACL</td><td>权限需求出现</td></tr>
+      <tr><td>视图真实接线</td><td>真实消费方出现（barrel +2、端到端另单）</td></tr>
+      <tr><td>中档补 journal</td><td>明确要 empty-after-asData 逐条明细</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>
+  导入视图线 · 经验总结　|　判例已归档 <span class="pr">#65</span>　能力层 <span class="pr">#66 #67 #68</span>　裁决 <span class="pr">#61–#64</span><br>
+  核心沉淀：<b>owner&need 前置 · 验证≠接线 · 精度口径 · 三红线 · 沙盒≠真仓</b>
+</footer>
+
+</div>
+</body>
+</html>
