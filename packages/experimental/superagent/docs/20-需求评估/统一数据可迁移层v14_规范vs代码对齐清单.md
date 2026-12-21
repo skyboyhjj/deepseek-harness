@@ -1,7 +1,7 @@
 # 统一数据可迁移层 v1.4 · 规范 vs 代码对齐清单
 
 > **基线规范**：《统一数据可迁移层 v1.4 合版规范》（2026-12-19，同目录 `统一数据可迁移层v14合版规范.md`）
-> **核查对象**：`packages/experimental/superagent/src/portable/*`、`src/erasure.ts`、`src/memory.ts`（分支 `docs/superagent-octop-recall-facts` @ `ccc0945e28`，核查日 2026-12-19）
+> **核查对象**：`packages/experimental/superagent/src/portable/*`、`src/erasure.ts`、`src/memory.ts`（分支 `docs/superagent-octop-recall-facts` @ `ccc0945e28`，核查日 2026-12-19；最近同步：`super-agent` #69 合入后，2026-12-21）
 > **核查方法**：逐条 `read` 真实源码与测试断言（实测为准），不信规范自述、不信旧记忆；下表 file:line 均可在当前树复现。
 > **用途**：后续规范每出新版或代码每落一刀，按第四节流程更新本表，保持「规范口径 ↔ 代码口径」一张表可对拍。
 > **注意**：同目录已有 `统一数据可迁移层v15合版规范.md`（精简重排版，2026-12-19 21:35）。本清单只锚 v1.4，**未覆盖 v1.5**；且 v1.5 与 v1.4 在 V 表编号、local-self 语义、N11 定义上已有出入，定版后需另起一张对照表，勿混用编号。
@@ -42,7 +42,7 @@
 | A07 | R2 / V3 | 条目名过 `safeEntry`（前缀必须带 `sep`），stageDir 在 workdir 闸门内 | `safeEntry` 用 `resolve` + `out.startsWith(stageDir + sep)`，越界抛 `EntryEscape`（stage.ts:66-72）；stageDir 用 `mkdtempSync(tmpdir())`（import.ts:51）——是系统临时目录，**非 workdir 内** | 🟠 | `safeEntry` 判据 ✅；stageDir 所在目录需与规范「workdir 内」对齐（决定是否可被其他路径引用/清理） |
 | A08 | V12 | 重复条目名 / symlink / hardlink 拒 + 清暂存 | 重复名抛 `DupEntry`、symlink（unix mode `0xa000`）抛 `LinkEntry`（stage.ts:100-103）；**无 hardlink 检测**；先全量元数据判定再落盘、解压层不 follow symlink（stage.ts:92-115） | 🟠 | 「先判后写」已优于规范示例；补 hardlink 判定或规范注明 zip 无 hardlink 标准位 |
 | A09 | V4 / R5 | 三闸：maxBytes 8MB / maxEntries 1024 / maxInflateRatio 10（默认值） | 常量 64MB / 2048 / ratio 100（stage.ts:12-17），且不可 env 覆盖（符合仓内「无硬编码 tunable」方向但未配置化） | 🟠 | 统一数值口径，并明确是否需走 Config/env |
-| A10 | V13 / N10 | payload 拓扑非法（环 / 悬空父 / 超深）拒，遍历迭代化 | memory/ticket 扁平无父子拓扑故无环检测（stage.ts:1-4 注释）；路径深度闸 maxDepth 8 抛 `TooDeep`（stage.ts:28-33,70）；conversation 导入直接抛 `TodoError('V13-topo 留 conversation 刀')`（normalizer.ts:35） | 🔴 | 规范按「修订2」收窄 V13 适用范围（仅 conversation 树），代码补 conversation 拓扑刀 |
+| A10 | V13 / N10 | payload 拓扑非法（环 / 悬空父 / 超深）拒，遍历迭代化 | memory/ticket 扁平无父子拓扑故无环检测（stage.ts:1-4 注释）；路径深度闸 maxDepth 8 抛 `TooDeep`（stage.ts:28-33,70）；conversation 导入直接抛 `TodoError('V13-topo 留 conversation 刀')`（normalizer.ts:35） | 🔴 | 规范按「修订2」收窄 V13 适用范围（仅 conversation 树），代码补 conversation 拓扑刀（**N10 树拓扑已裁决有意不校验，见 N10 行，不补此刀**） |
 
 ### 1.3 Trust / 验签（V11 / §7）
 
@@ -53,7 +53,7 @@
 | A13 | §7.2 | 验签顺序：先 canonical→验签名→再比 digest（顺序钉死，反了合法包被降级） | 代码顺序相反：**先 digest 比对**（不符直接抛）→ 再无签/查锚 → 验签（keys.ts:94-111）；digest 验的是 `payloadRaw` 原始字节 ✅ | 🟠 | 两边都是 Fail-Closed 但错误码不同；建议规范采纳实现顺序（先完整性后身份） |
 | A14 | §7.4 | canonical JSON = 递归键字典序 + 去空白 + 签名自身排除 | `canonicalSignedFields` 仅按 `signedFields` 顶层键排序后 `JSON.stringify`（keys.ts:78-83），无递归排序、无统一转义层；`sourceSignature` 不在 signedFields 内自然不自指 | 🟠 | 跨实现验签真会互不认，须统一 canonicalization 并加跨实现向量测试 |
 | A15 | §3.3 / §7.1 | `signedFields` 必含 `payload_digest`，否则视同无签 | 代码不校验 `signedFields` 内容；缺省为 `[]`，`canonicalSignedFields` 输出 `"{}"`（keys.ts:81） | 🔴 | 补「signedFields 必含 payloadDigest」断言或规范删该硬要求 |
-| A16 | §7.3 / 🅐 | local-self 自产自签例外，否则 supersede 链是死代码 | `exportPkg` 产出 manifest **无 sourceSignature / keyId**（export.ts:57-65）；无 `localSelfTrust()` 函数；`TRUSTED_KEYS` 里有本地锚位但导出不签 | 🔴 | 要么在 export 接自签（私钥走 policy/keys，CI env），要么规范承认「自产包当前一律 untrusted」 |
+| A16 | §7.3 / 🅐 | local-self 自产自签例外，否则 supersede 链是死代码 | `exportPkg` 产出 manifest **无 sourceSignature / keyId**（export.ts:57-65）；无 `localSelfTrust()` 函数；`TRUSTED_KEYS` 里有本地锚位但导出不签 | 🔴 | 要么在 export 接自签（私钥走 policy/keys，CI env），要么规范承认「自产包当前一律 untrusted」；**甲诉求（用 local-self 自签当实例身份/跨库判重锚）已否决关闭（#64）**，本行仅指 A16 本体仍挂账 |
 | A17 | §7.5 | 公钥库只读、key 轮换/撤销、撤销即降级 | `policy/keys/trusted-keys.json` + `trusted-issuers.json` 进仓只读；锚状态 `active/superseded/revoked`，非 active 一律不认 → `untrusted-import`（keys.ts:13,48-54）；复合 keyId `{issuer}/{keyId}`，裸 keyId 默认 `self`（keys.ts:56-61）；跨仓 issuer 白名单不递归不传递（keys.ts:26-45,64-67） | 🆕 | 代码已超前：把「外仓 issuer 白名单 + 复合 keyId」回写规范 §7.5/§7.6 |
 
 ### 1.4 语义 / 写库 / 冲突（§6）
@@ -150,5 +150,6 @@
 - 规范整块落后代码：conflict_policy / supersede 整节（A18）、source_version（A01）、两级信任（A11）。
 - 本轮新增闭环：A28（应用内 recall 隔离 untrusted + `provenance.ts` 六值判序 + export 复用，PR #36 @ `c050ae6b8f`；计数通道已立 PR #42 @ `95b333aa17`（wired/0；口径 A 0.4 语义）；生产注入接线完成 PR #44 @ `6670236238`（默认未启用，开关 `SUPERAGENT_DIAGNOSTICS=1`））。
 - 本轮新增闭环：A30 诊断面 complete + 生产注入接线完成（PR #40 @ `47ef6c18` 拒收/降级 byReason + PR #42 @ `95b333aa17` recall 通道 wired/0 + PR #44 @ `6670236238` Harness/Router 透传与 `getDoctorReport()`；口径 A：默认门 0.4 下 conf=0.4 imported untrusted 不计入；决策 A 默认未启用、开关 `SUPERAGENT_DIAGNOSTICS=1`；六检完成 PR #46 @ `3b4d9c3e31`（D1–D6 独立 `DoctorCheckReport`，初始 D5/D6 deferred，默认不自动挂载）；读数消费完成 PR #48 @ `2a6983cfcb`（`DoctorSink` 默认冻结 noop + `flushDoctor()` 显式上报，不自动挂载、仓外注入适配器才上报——完成的是上报能力，不是已在上报）；id_map 改写完成 PR #50 @ `85b6fb395b`（D5/D6 提升为 pass/fail，六检 6 实检）；doctor 重置完成 PR #52 @ `c44026aa1a`（`resetDoctor` 原地清 State + Harness/Router 委托，默认关 false 不抛，六检不进 reset 面）；审计能力完成 PR #54 @ `f3bc595ac5`（同库新表 import_audit + 三层挂点，默认关、开关 `SUPERAGENT_IMPORT_AUDIT=1`，审计能力完成非已在审计；14 用例 437=423+14）；A30 行挂账清零）。
-- 代码缺、规范已写：ACL（A29）、local-self 自签（A16）、N10/N11 测试（A10/A24/A25）。
+- 代码缺、规范已写：ACL（A29）、local-self 自签（A16 本体）。已结：N11 边界测试补测完成（#61，核心 X5 已覆盖）；N10 树拓扑裁决有意不校验（#61，非遗漏）；A16 甲诉求（自签当实例身份）否决关闭（#64）。
+- 后续同步（#56–#69）：S-8/N4 timeout 15s→30s 缓解 flaky（#56，根因另案）；诊断面三项评审裁决零代码：doctor-sink 不进 barrel（#58）、dispose 不立项（#59）、六检不自动挂载（#60）；N11 边界测试 + N10 排除（#61/#62）；跨源墓碑误挡=已知限制（#63，墓碑防复活不可绕过）；A16 甲诉求 CLOSED（#64）；导入结果视图能力层（#66–#68：`explainImport` + `explain-import-query` + flow 回归 E1–E8，未挂 barrel、无生产消费方，能力层已验证非运行时生效）；经验总结归档（#69）。当前全包对账 469 = 464 passed + 5 skipped。
 - 先改规范再开工：G1（V14 vs 铁律）、G2（墓碑时机）、G5（D1/D5 前置）、G3（provenance 可观测性）。

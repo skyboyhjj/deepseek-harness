@@ -55,6 +55,22 @@ fresh 消息的 `silent` 裁决会被窄常量匹配器（升级动作 / shell �
 
 `src/memory.ts` 持有 append-only 记忆库（`mem_raw`），独立于工单层的 JSON 快照。完结回填（`curateOnClose`）落一条 `mem_episode`，攒够同类 episode 后只推 `candidate` 策略——绝不 `active`；唯一 `candidate → active` 一跳是 `promote()`，只接受人审、绝不触碰工单 verbs / scope。带 scope 门的 FTS5 召回（`queryMem`）按 repo/channel 过滤、只返回数据；`asData` 盖 `origin:'derived'` 并按字节截断后才进数据位，召回文本永不立法。`patchMem` 只接受 `summary`/`preference`/`note`，证伪降级不删行。
 
+### 记忆 schema 与合规擦除
+
+`openMemDb` 创建 `mem_raw`（事实面）、`mem_episode`（归纳面）、`mem_policy`（状态面）、`mem_skill`、`mem_journal`（审计轨迹）、`mem_fts`（FTS5 视图）、`id_map`（外部到本地导入映射）以及懒建的 `mem_erasure` 墓碑表。`src/erasure.ts` 的 `erasePii` 是唯一删除路径：四道 Fail-Closed 闸（双签异人、参数非空、工单已批、目标存在）加一个事务，删除 `mem_raw`/FTS/episode 行、把 `id_map.local_id` 置为 `'#erased'`，并写入只 INSERT、永不更新或删除的墓碑。
+
+### 迁移层（.hmpkg）
+
+`exportPkg` 写出含 `manifest.json` 与 `payload/memory.json` 的 STORE zip，按可选 `repo`/`channel` scope 过滤并排除已墓碑化的行。`importPkg` 经 `safeEntry`/ZIP 三闸暂存解包，解析并校验 manifest（schema 版本 1、SHA-256 payload digest），按 `keyId` 签名定信任档（self 钥 `trusted-import`、白名单外仓 `trusted-external`，否则 `untrusted-import`），归一化条目后在单个事务内逐条处理：墓碑阻挡复活（`erased-resurrection-blocked`）、`id_map` 跳过已知 foreign id（`dup-foreign-id`）、`insertMemRaw` 封顶信度（untrusted 0.4、trusted 0.5），命中 canary 标记则整包 Fail-Closed。
+
+`SUPERAGENT_IMPORT_AUDIT=1` 时导入结果同时写入 `import_audit` 表（success/partial/failed 行）；该审计默认关，写入失败自吞。墓碑命中只把 `foreignId` 与 `mem_erasure.target_id` 比对，因此另一个库的 `foreignId` 与本地已擦 id 数值碰撞时会被跳过，属已知限制。
+
+### 诊断面与导入解释
+
+`SuperagentHarness` 接受可选 `doctor` 采集器（或 `SUPERAGENT_DIAGNOSTICS=1`）：`DiagnosticReason` 是封闭六通道的累计拒收/降级/召回计数，经冻结的 `DoctorReport` 快照暴露，并提供 `resetDoctor()`。可选 `doctorSink`（默认 `noopDoctorSink`、参考实现 `createConsoleDoctorSink`）只有在调用 `flushDoctor()` 时才收到快照；`flushDoctor({ runChecks: true })` 还会跑 `src/portable/diagnostics.ts` 的六项只读检查（D1–D6），这些检查从不自动挂载。
+
+`src/portable/explain-import.ts` 的 `explainImport` 是基于 `ImportReport`、journal skip 条目（`cause` 取自 `mem_journal.detail`）与调用方传入的 `hasIdMapRow(foreignId, source)` 探针的纯解释视图；`src/portable/explain-import-query.ts` 提供只读辅助 `currentJournalMaxId` 与 `queryImportSkips`。两者都是已测试的能力层，尚未挂 barrel，也没有生产调用方。
+
 ### 渠道连接器
 
 `SourceConnector` 与 `ChannelConnector` 是边缘端口：前者把归一化消息喂给路由，后者把回执送回对应渠道。`CliRunner` 抽象一次外部 CLI 调用（`lark-cli` 或 `gh`），`NodeCliRunner` 是基于 `child_process.execFile` 的真实实现；连接器注入 `CliRunner`，单元测试即可驱动确定性的 CLI 输出而不依赖网络或凭证。
@@ -119,6 +135,23 @@ $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT=
 | `src/daemon.ts` | 常驻轮询循环，每轮后写检查点 |
 | `src/panel.ts` | 管理面板统计与 HTML 渲染 |
 | `src/acceptance.ts` | 合成负载、验收运行器、开关成本对比与报告 |
+| `src/erasure.ts` | 唯一删除路径 `erasePii`：四道 Fail-Closed 闸、单事务删除加只 INSERT 墓碑 |
+| `src/portable/manifest.ts` | V11 manifest 类型、解析校验与语义检查 |
+| `src/portable/normalizer.ts` | payload 归一化（memory/ticket 扁平；conversation 抛 `TodoError`） |
+| `src/portable/stage.ts` | ZIP 暂存安全三闸（条目名、深度、symlink、大小、炸弹） |
+| `src/portable/keys.ts` | keyId 验签与信任降级分档 |
+| `src/portable/import.ts` | `importPkg`：验签、归一化、墓碑/id_map 检查、逐条封顶、canary 扫描 |
+| `src/portable/export.ts` | `exportPkg`：scope 过滤、墓碑排除、manifest 与 STORE zip 写入 |
+| `src/portable/import-audit.ts` | 懒建 `import_audit` 表、自吞式审计写入与有序读回 |
+| `src/portable/provenance.ts` | 导出投影的固定判序原因映射 |
+| `src/portable/doctor.ts` | 六通道诊断计数累加器与冻结报告快照 |
+| `src/portable/doctor-sink.ts` | `DoctorSink` 接口、冻结 noop、console 参考实现与 `safeEmit` |
+| `src/portable/diagnostics.ts` | 只读 D1–D6 数据库检查，返回冻结 `DoctorCheckReport` |
+| `src/portable/explain-import.ts` | 导入结果纯解释视图 `explainImport` |
+| `src/portable/explain-import-query.ts` | 解释视图的只读 `mem_journal` 查询辅助 |
+| `src/octop-shared-memory.ts` | Octop 共享记忆桥构造与 capture 镜像回调 |
+| `src/octop-metrics.ts` | 内存内 Octop 观测计数与快照 |
+| `src/panel-server.ts` | 守护进程快照的可选 HTTP 面板服务 |
 
 ## Model Experience
 
@@ -140,3 +173,10 @@ $env:REDTEAM_SUT="dsh"; $env:KERNEL_IMPORT="./src/router.ts"; $env:RUN_CONTRACT=
 - **工单完结需显式触发** — `ready` 回执只结算单轮派工，不会关闭工单；工作级生命周期需调用 `completeTicket` 或 `closeTicket`。
 - **面板指标是确定性桩** — token 成本与完成耗时仅由本地状态计算，尚未接入真实模型/token 计量。
 - **外部记录降级为数据、永不立法** — PR 标题、告警摘要、评论正文一律按数据对待，不参与越界判定，也不写进冻结 Mandate。Worker 边界维持 observe 模式且审批必过。
+- **跨源墓碑碰撞是已知限制** — 复活阻挡把入站 `foreignId` 与本地 `mem_erasure.target_id` 比对且不带 source 维度，因此外库 `foreignId` 与本地已擦 id 数值碰撞时会被跳过（journal `erased-resurrection-blocked`，不复活、无绕过）；墓碑保持无条件硬闸。
+- **诊断默认关且从不自动挂载** — 通道计数需注入 `doctor` 或 `SUPERAGENT_DIAGNOSTICS=1`；六检只在 `flushDoctor({ runChecks: true })` 时运行，D4 `integrity_check` 是同步全库扫描。
+- **导入审计默认关** — 仅 `SUPERAGENT_IMPORT_AUDIT=1` 时写入 `import_audit` 行；`detail` 列无逐条 byReason 明细，写入失败自吞。
+- **导入结果视图是能力层** — `explainImport` 与 journal 查询辅助已测试，但未挂 barrel、也无生产调用方；`empty-after-asData` skip 不落 journal，以 `unexplained` 体现；`MAX(id)` 区间跨进程不安全。
+- **local-self 自签与 ACL 未实现** — `exportPkg` 产出无签名 manifest，无 local-self 自签路径；ACL 权限模型未实现；用自签当实例身份已被否决。
+- **N10 树拓扑有意排除** — memory/ticket payload 为扁平模型、无 parent 字段；conversation payload 抛 `TodoError`，环/悬空父输入不可达，不做校验。
+- **导入视图接线待定** — 把能力层变成运行时行为需要真实消费方、barrel 导出与调用方侧的 journal 聚合。
