@@ -41,7 +41,7 @@
 |---|---|---|
 | 公开面自洽 | 不进（准入标准不同：import 是主业务 API，doctor 是可选诊断工具） | G4 + G1 |
 | 消费者 | 不进（零包外消费者，barrel 无收益） | G3 |
-| ~~tree-shaking / 导出膨胀~~ | **作废**：harness 已在 barrel 且运行时拉入 doctor-sink，体积论证被反例击穿 | G3 harness.ts:16/27 |
+| ~~tree-shaking / 导出膨胀~~ | **作废**：harness 已在 barrel 且运行时拉入 doctor-sink，体积论证被反例击穿 | G3 harness.ts:16 + index.ts:27（harness 在 barrel） |
 | 方案 A 意图 | 不进（**有意隔离**，非历史遗留） | G1 #44 锁定 |
 | 对称性误读 | import-audit 进是「跟随宿主 import.ts（在 barrel）」；doctor-sink 宿主 doctor.ts 不在 → 不进 | G4 |
 
