@@ -98,7 +98,7 @@ describe('N11 墓碑复活 · 边界（核心阻挡见 erasure.spec.ts X5）', (
   })
 
   // b4 现状留档：跨源墓碑误挡（不带 source 维度）
-  // 只锁现状（imported 0 / skipped 1），不锁 detail 值、不判缺陷 —— 缺陷是否成立交 owner（另案 B）
+  // 只锁现状（imported 0 / skipped 1），不锁 detail 值、不判缺陷 —— 已裁决为已知限制（不修）
   it('b4 现状留档：跨源新记录撞 target_id 会被墓碑挡（不带 source）', () => {
     const db = openMemDb(':memory:')
     appendNote(db, 'A', 'derived', 'aaa-body', 'repo1', 'c1')
@@ -110,7 +110,7 @@ describe('N11 墓碑复活 · 边界（核心阻挡见 erasure.spec.ts X5）', (
     appendNote(other, 'X', 'derived', 'xxx-body', 'repo9', 'c9')
     const zipX = exportPkg(other, { repo: 'repo9' }) // foreignId='1'，与 A 墓碑 target_id 撞
     const r = importPkg(db, zipX, { by: 'human' })
-    // 现状：被墓碑误挡（若未来 owner 裁决修复，此用例随另案 B 更新）
+    // 现状：被墓碑误挡 —— 已知限制（见 01-task/跨源墓碑误挡_裁决归档_已知限制.md），非遗漏、非待修缺陷
     expect(r.imported).toBe(0)
     expect(r.skipped).toBe(1)
   })
