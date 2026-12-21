@@ -183,6 +183,12 @@ describe('portable stage', () => {
     expect(() => safeEntry('/tmp/port-stage', '../port-stage-evil/x')).toThrow(EntryEscape)
   })
 
+  // N10-topo（树拓扑：环 / 悬空父）有意不校验、不测：真仓 memory/ticket 为扁平模型、无父子拓扑字段
+  // （normalizer.ts:5 不建父子拓扑字段、不查环；stage.ts:3 memory 四表扁平无父子拓扑），
+  // conversation 树 payload 在 normalize 直接抛 TodoError('V13-topo 留 conversation 刀')
+  // （normalizer.ts:35）→ 无树形输入面，环/悬空父不可达；超深已由本用例覆盖。
+  // redteam:198 it.todo 为 conversation 拓扑刀（根 glob 排除），非遗漏；
+  // 翻案条件：新增外部树形导入使环/悬空父可达 → 功能面另案（先补校验逻辑，再补测试）。
   it('N10-path 深度 >8 → TooDeep', () => {
     const deep = Array.from({ length: 10 }, (_, i) => `d${i}`).join('/')
     expect(() => safeEntry(stageDir, deep)).toThrow(TooDeep)

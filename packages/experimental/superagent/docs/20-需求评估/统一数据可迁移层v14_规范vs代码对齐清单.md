@@ -97,8 +97,8 @@
 | N7 canary | tests/portable.spec.ts:404 | ✅（仅入站方向） |
 | N8 伪造 source 无签名/签错 | tests/portable.spec.ts:265-299；tests/l6-crossrepo.spec.ts:112-148 | ✅（语义按代码分档，见 A12） |
 | N9 symlink / 重复 / 签错 | stage 侧见 spec:190,196；签错见 spec:275（self 拒整包）；**hardlink 未测**（无实现） | 🟠 |
-| N10 树环 / 悬空父 / 超深 | 仅路径深度 spec:185；树拓扑无实现（conversation TodoError） | 🔴 |
-| N11 墓碑复活 | 无 N11 测试；擦除阻挡逻辑存在于 import.ts:65-70 但无对应 spec | 🔴 |
+| N10 树环 / 悬空父 / 超深 | 超深已测（tests/portable.spec.ts:186 N10-path 深度>8→TooDeep）；树拓扑[环/悬空父]有意不校验：扁平无父子拓扑、conversation 直接 TodoError（normalizer.ts:35），无树形输入面、不可达（redteam:198 it.todo 排除），非遗漏；翻案条件=引入父子拓扑/树输入面 → 功能单另案 | 🔴 |
+| N11 墓碑复活 | 核心 X5 已覆盖（tests/erasure.spec.ts:58-76）；边界 tests/erasure-boundary.spec.ts（b1 同库重灌/journal、b2 不同键不误伤、b3 连挡 3 次、b4 跨源误挡现状留档）；阻挡逻辑 src/portable/import.ts:108-113 | ✅ |
 
 ---
 
