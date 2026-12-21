@@ -20,7 +20,8 @@
  *      FROM mem_journal
  *      WHERE reason = 'superseded'
  *        AND detail IN ('erased-resurrection-blocked','dup-foreign-id')
- *        AND id > :before AND id <= :after;   -- MAX(id) 区间，禁用秒级 at
+ *        AND id > :before AND id <= :after    -- MAX(id) 区间，禁用秒级 at
+ *      ORDER BY id ASC;
  *    故本模块 SkipEntry.cause 拿到的是 detail 值，绝非 journal.reason。
  *  - 第三种 skip（empty-after-asData）**不落 journal** → 计入 report.skipped 但无明细，
  *    由 summary.unexplained 体现差额（Q1 口径 α）。normalize 丢弃项既不进 skipped 也不进 unexplained。
